@@ -82,13 +82,13 @@ body {
   background-image: linear-gradient(155deg, #022c22 0%, #064e3b 45%, #047857 80%, #065f46 100%);
 }
 
-/* Person's Cutout Half-Body Photo Layer (Tanpa Kotak Kaku, Menyatu Alami dengan Latar Kartu) */
+/* Person's Cutout Half-Body Photo Layer (Proporsional identik di Layar 320x507px maupun Cetak CR-80 54x85.6mm) */
 .kemenag-photo-layer {
   position: absolute;
-  left: -15px;
+  left: -4.6875%;
   bottom: 0;
-  width: 260px;
-  height: 440px;
+  width: 81.25%;
+  height: 86.785%;
   z-index: 10;
   pointer-events: none;
   display: flex;
@@ -105,6 +105,7 @@ body {
   height: 100%;
   object-fit: contain !important;
   object-position: bottom left !important;
+  transform-origin: bottom center;
   background: transparent !important;
   filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.3));
   transition: transform 0.2s ease;
@@ -286,58 +287,96 @@ body {
 }
 
 /* ======================================================== */
-/* PRINT SPECIFIC STYLES (CR-80: 54mm x 85.6mm) */
+/* PRINT SPECIFIC STYLES (CR-80 Portrait: 54mm x 85.6mm)    */
+/* Halaman 1: Sisi Depan | Halaman 2: Sisi Belakang         */
 /* ======================================================== */
+@page {
+  size: 54mm 85.6mm;
+  margin: 0;
+}
+
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 10mm;
-  }
-
-  body {
-    background: transparent !important;
-    padding: 0 !important;
-    margin: 0 !important;
-  }
-
-  body * {
-    visibility: hidden;
-  }
-
-  #print-container,
-  #print-container * {
-    visibility: visible;
-  }
-
-  #print-container {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+    size: 54mm 85.6mm;
     margin: 0;
-    padding: 0;
-    display: flex !important;
-    flex-direction: row !important;
-    justify-content: center !important;
-    align-items: center !important;
-    gap: 15mm !important;
-    background: transparent !important;
   }
 
+  /* Wajib override class Tailwind `flex flex-col min-h-screen` pada <body>
+     agar engine cetak browser mendukung pemisahan halaman (page-break / break-after) */
+  html,
+  body {
+    display: block !important;
+    width: 54mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Sembunyikan seluruh elemen halaman selain #print-container agar tidak memicu halaman kosong */
+  body > *:not(#print-container),
   .no-print {
     display: none !important;
   }
 
+  #print-container,
+  #print-container * {
+    visibility: visible !important;
+  }
+
+  #print-container {
+    display: block !important;
+    position: static !important;
+    width: 54mm !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+
   .kemenag-card {
+    display: block !important;
+    position: relative !important;
     width: 54mm !important;
     height: 85.6mm !important;
-    border-radius: 3mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
     box-shadow: none !important;
-    border: 0.2mm solid #cbd5e1 !important;
+    overflow: hidden !important;
     page-break-inside: avoid !important;
+    break-inside: avoid !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-    margin: 0 !important;
+  }
+
+  /* Halaman 1: Kartu Sisi Depan (paksa pindah ke halaman baru setelahnya) */
+  #print-container .kemenag-card-front,
+  .kemenag-card-front {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  /* Halaman 2: Kartu Sisi Belakang (paksa mulai di halaman baru, tanpa menumpuk di Halaman 1) */
+  #print-container .kemenag-card-back,
+  .kemenag-card-back {
+    page-break-before: always !important;
+    break-before: page !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  /* Jika hanya mencetak 1 sisi (Depan saja), hindari halaman ke-2 kosong */
+  #print-container .kemenag-card-front:only-child,
+  .kemenag-card-front:only-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   .kemenag-front-name {
@@ -349,7 +388,7 @@ body {
   }
 
   .kemenag-back-content {
-    top: 16mm !important;
+    top: 17mm !important;
     left: 2.5mm !important;
     right: 2.5mm !important;
   }
@@ -365,7 +404,7 @@ body {
 
   .back-kepala-title {
     font-size: 7.5pt !important;
-    margin-top: 1mm !important;
+    margin-top: 0.5mm !important;
     margin-bottom: 7.2mm !important;
   }
 
@@ -414,4 +453,16 @@ body {
 #header-admin span,
 #header-admin p {
   user-select: none;
+}
+
+/* Pola Checkerboard Transparansi untuk Review Foto Final (PNG) di Panel Admin */
+.bg-checkerboard {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
 }

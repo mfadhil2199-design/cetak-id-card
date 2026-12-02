@@ -14,13 +14,13 @@ const ADMIN_SESSION_KEY = 'kemenag_admin_session_v2';
 const ADMIN_ACCOUNTS_CACHE_KEY = 'kemenag_admin_accounts_cache_v1';
 
 // Endpoint Web App Google Apps Script (Integrasi Serverless)
-const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwnnKi9Zj-xiG-gAadRRBBzmigGFujpNWce45CTFRRAcUw3e-mRlIGmgJaBOkSsOlNouQ/exec';
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyPNEKuUv3hIn6LJKjCX_F7EzCpWPRMcIMt85qkA2r4aenQ8ApKi7RbFs9nOHFCtKa3ug/exec';
 const GOOGLE_SCRIPT_URL = WEB_APP_URL;
 
 // Konstanta Validasi sesuai PRD Bagian 3.1
 const NIP_REGEX = /^[0-9]{18}$/;
 const PHONE_REGEX = /^[0-9]{9,16}$/;
-const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024; // Maksimal 5 MB (2.097.152 bytes)
+const MAX_PHOTO_SIZE_BYTES = 2 * 1024 * 1024; // Maksimal 2 MB (2.097.152 bytes)
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
 const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
 
@@ -47,8 +47,18 @@ let processedPhotoData = DEFAULT_CARD_SAMPLE_PHOTO;
 let userHasUploadedPhoto = false;
 let currentFormPhotoRatio = 'cutout';
 let photoScale = 100;
+let photoOffsetX = 0;
 let photoOffset = 0;
 let lastSubmittedId = null;
+
+// Metadata Komposisi Default Foto pada Kartu ID
+const DEFAULT_PHOTO_META = {
+  scale: 100,
+  offsetX: 0,
+  offsetY: 0,
+  source: 'auto',
+  note: ''
+};
 
 // Daftar Unit Kerja Default Kanwil Kemenag Kalsel
 const DEFAULT_KEMENAG_UNITS = [
@@ -120,6 +130,10 @@ const DEFAULT_DEMO_RECORDS = [
     jabatan: 'Pranata Komputer Ahli Muda',
     foto: 'assets/sample_pegawai_setengah_badan.png',
     photo: 'assets/sample_pegawai_setengah_badan.png',
+    original_photo: 'assets/sample_pegawai_setengah_badan.png',
+    final_photo: 'assets/sample_pegawai_setengah_badan.png',
+    photo_status: 'Siap Cetak',
+    photo_meta: { scale: 100, offsetX: 0, offsetY: 0, source: 'auto', note: '' },
     photoReady: 'ready',
     status: 'Selesai',
     createdAt: '2026-10-15'
@@ -139,6 +153,10 @@ const DEFAULT_DEMO_RECORDS = [
     jabatan: 'Analis Pengembang Peserta Didik',
     foto: 'assets/sample_pegawai_random_halfbody.png',
     photo: 'assets/sample_pegawai_random_halfbody.png',
+    original_photo: 'assets/sample_pegawai_random_halfbody.png',
+    final_photo: 'assets/sample_pegawai_random_halfbody.png',
+    photo_status: 'Menunggu Review',
+    photo_meta: { scale: 100, offsetX: 0, offsetY: 0, source: 'auto', note: '' },
     photoReady: 'ready',
     status: 'Sedang Dicetak',
     createdAt: '2026-10-17'
@@ -158,6 +176,10 @@ const DEFAULT_DEMO_RECORDS = [
     jabatan: 'Analis Kebijakan Ahli Pertama',
     foto: DEFAULT_TABLE_AVATAR,
     photo: DEFAULT_TABLE_AVATAR,
+    original_photo: '',
+    final_photo: DEFAULT_TABLE_AVATAR,
+    photo_status: 'Foto di Kantor',
+    photo_meta: { scale: 100, offsetX: 0, offsetY: 0, source: 'office', note: '' },
     photoReady: 'not_ready',
     status: 'Menunggu Verifikasi',
     createdAt: '2026-10-19'
@@ -268,7 +290,10 @@ async function syncWithBackend(silent = false) {
       // 1. Sinkronisasi Data Antrean (`Sheet1`)
       if (Array.isArray(result.data) && result.data.length > 0) {
         const localMap = new Map();
-        idCardRecords.forEach(r => localMap.set(r.tiket || r.id, normalizeRecord(r)));
+        idCardRecords.forEach(r => {
+          const normLoc = normalizeRecord(r);
+          localMap.set(normLoc.tiket, normLoc);
+        });
 
         result.data.forEach(rem => {
           const normRem = normalizeRecord(rem);
@@ -285,17 +310,27 @@ async function syncWithBackend(silent = false) {
             loc.jabatan = normRem.jabatan || loc.jabatan;
             loc.tanggal = normRem.tanggal || loc.tanggal;
             loc.date = loc.tanggal;
-            if (normRem.foto && normRem.foto !== DEFAULT_TABLE_AVATAR) {
-              loc.foto = normRem.foto;
-              loc.photo = normRem.foto;
+            if (normRem.original_photo) {
+              loc.original_photo = normRem.original_photo;
+            }
+            if (normRem.final_photo && normRem.final_photo !== DEFAULT_TABLE_AVATAR) {
+              loc.final_photo = normRem.final_photo;
+              loc.foto = normRem.final_photo;
+              loc.photo = normRem.final_photo;
               loc.photoReady = 'ready';
             }
+            if (normRem.photo_status) {
+              loc.photo_status = normRem.photo_status;
+            }
+            if (normRem.photo_meta) {
+              loc.photo_meta = normalizePhotoMeta(normRem.photo_meta, loc.photo_meta?.source);
+            }
           } else {
-            idCardRecords.push(normRem);
             localMap.set(normRem.tiket, normRem);
           }
         });
 
+        idCardRecords = Array.from(localMap.values());
         saveDataToStorage();
         renderDashboardTable();
         renderAdminTable();
@@ -340,17 +375,51 @@ async function syncWithBackend(silent = false) {
 }
 
 /**
+ * Helper: Sinkronkan URL Google Drive hasil respons backend ke record lokal agar localStorage tetap ringan
+ */
+function applyServerPhotoUrlsToLocalRecord(tiket, serverData) {
+  if (!serverData || !tiket) return;
+  const target = idCardRecords.find(r => r.tiket === tiket || r.id === tiket);
+  if (!target) return;
+
+  if (serverData.original_photo !== undefined && serverData.original_photo !== '') {
+    target.original_photo = normalizeDriveImageUrl(serverData.original_photo);
+  }
+  const serverFinal = serverData.final_photo || serverData.foto;
+  if (serverFinal) {
+    const normFinal = normalizeDriveImageUrl(serverFinal);
+    target.final_photo = normFinal;
+    target.foto = normFinal;
+    target.photo = normFinal;
+    target.photoReady = (normFinal !== DEFAULT_TABLE_AVATAR) ? 'ready' : 'not_ready';
+  }
+  if (serverData.photo_status) {
+    target.photo_status = serverData.photo_status;
+  }
+  if (serverData.photo_meta) {
+    target.photo_meta = normalizePhotoMeta(serverData.photo_meta, target.photo_meta?.source);
+  }
+  saveDataToStorage();
+  renderDashboardTable();
+  renderAdminTable();
+}
+
+/**
  * 5.2.1 Action: "create"
- * Menyertakan nilai no_hp / whatsapp dalam payload JSON action: "create"
+ * Menyertakan original_photo (utuh tanpa resize paksa), final_photo (draf PNG maks 800px),
+ * photo_status, photo_meta, serta no_hp / whatsapp
  */
 async function sendRecordToBackend(record) {
   try {
-    let uploadPhoto = record.foto || record.photo || DEFAULT_TABLE_AVATAR;
-    if (uploadPhoto && uploadPhoto.startsWith('data:image')) {
-      uploadPhoto = await optimizePhotoForUpload(uploadPhoto, 600);
+    let uploadFinalPhoto = record.final_photo || record.foto || record.photo || DEFAULT_TABLE_AVATAR;
+    if (uploadFinalPhoto && uploadFinalPhoto.startsWith('data:image')) {
+      uploadFinalPhoto = await optimizePhotoForUpload(uploadFinalPhoto, 800);
     }
 
+    // Foto asli dikirim dalam kualitas utuh (sudah tervalidasi <= 2 MB)
+    const uploadOriginalPhoto = record.original_photo || '';
     const contactPhone = String(record.no_hp || record.whatsapp || '').trim();
+    const photoMeta = normalizePhotoMeta(record.photo_meta, record.photoReady === 'not_ready' ? 'office' : 'auto');
 
     const payload = {
       action: 'create',
@@ -362,34 +431,45 @@ async function sendRecordToBackend(record) {
       whatsapp: contactPhone,
       unitKerja: record.unitKerja,
       jabatan: record.jabatan,
-      foto: uploadPhoto,
+      foto: uploadFinalPhoto,
+      original_photo: uploadOriginalPhoto,
+      final_photo: uploadFinalPhoto,
+      photo_status: record.photo_status || (record.photoReady === 'not_ready' ? 'Foto di Kantor' : 'Menunggu Review'),
+      photo_meta: photoMeta,
       status: record.status || 'Menunggu Verifikasi',
       // Alias kompatibilitas
       id: record.tiket,
       name: record.nama,
       bidang: record.unitKerja,
       date: record.tanggal,
-      photo: uploadPhoto
+      photo: uploadFinalPhoto
     };
 
-    await postToAppsScript(payload);
+    const res = await postToAppsScript(payload);
+    if (res && res.status === 'success' && res.data) {
+      applyServerPhotoUrlsToLocalRecord(record.tiket, res.data);
+    }
+    return res;
   } catch (err) {
     console.warn('Pengajuan disimpan di lokal, gagal kirim ke backend:', err);
+    return null;
   }
 }
 
 /**
  * 5.2.2 Action: "update"
- * Menyertakan nilai no_hp / whatsapp dalam payload JSON action: "update"
+ * Menyertakan nilai no_hp / whatsapp, original_photo, final_photo, photo_status, & photo_meta
  */
 async function updateRecordOnBackend(record) {
   try {
-    let uploadPhoto = record.foto || record.photo || DEFAULT_TABLE_AVATAR;
-    if (uploadPhoto && uploadPhoto.startsWith('data:image')) {
-      uploadPhoto = await optimizePhotoForUpload(uploadPhoto, 600);
+    let uploadFinalPhoto = record.final_photo || record.foto || record.photo || DEFAULT_TABLE_AVATAR;
+    if (uploadFinalPhoto && uploadFinalPhoto.startsWith('data:image')) {
+      uploadFinalPhoto = await optimizePhotoForUpload(uploadFinalPhoto, 800);
     }
 
+    const uploadOriginalPhoto = record.original_photo || '';
     const contactPhone = String(record.no_hp || record.whatsapp || '').trim();
+    const photoMeta = normalizePhotoMeta(record.photo_meta);
 
     const payload = {
       action: 'update',
@@ -401,19 +481,63 @@ async function updateRecordOnBackend(record) {
       whatsapp: contactPhone,
       unitKerja: record.unitKerja,
       jabatan: record.jabatan,
-      foto: uploadPhoto,
+      foto: uploadFinalPhoto,
+      original_photo: uploadOriginalPhoto,
+      final_photo: uploadFinalPhoto,
+      photo_status: record.photo_status,
+      photo_meta: photoMeta,
       status: record.status,
       // Alias kompatibilitas
       id: record.tiket,
       name: record.nama,
       bidang: record.unitKerja,
       date: record.tanggal,
-      photo: uploadPhoto
+      photo: uploadFinalPhoto
     };
 
-    await postToAppsScript(payload);
+    const res = await postToAppsScript(payload);
+    if (res && res.status === 'success' && res.data) {
+      applyServerPhotoUrlsToLocalRecord(record.tiket, res.data);
+    }
+    return res;
   } catch (err) {
     console.warn('Pembaruan disimpan di lokal, gagal kirim ke backend:', err);
+    return null;
+  }
+}
+
+/**
+ * 5.2.2b Action: "update_photo_review"
+ * Mengirim hasil Review & Penyesuaian Foto Admin (final_photo baru, original_photo opsional, photo_status, photo_meta)
+ */
+async function updatePhotoReviewOnBackend(record, overrides = {}) {
+  try {
+    let uploadFinalPhoto = overrides.final_photo !== undefined ? overrides.final_photo : (record.final_photo || record.foto || DEFAULT_TABLE_AVATAR);
+    if (uploadFinalPhoto && uploadFinalPhoto.startsWith('data:image')) {
+      uploadFinalPhoto = await optimizePhotoForUpload(uploadFinalPhoto, 900);
+    }
+
+    const payload = {
+      action: 'update_photo_review',
+      tiket: record.tiket,
+      nip: record.nip,
+      final_photo: uploadFinalPhoto,
+      photo_status: overrides.photo_status || record.photo_status,
+      photo_meta: normalizePhotoMeta(overrides.photo_meta || record.photo_meta)
+    };
+
+    if (overrides.original_photo !== undefined && overrides.original_photo !== '') {
+      payload.original_photo = overrides.original_photo;
+    }
+
+    const res = await postToAppsScript(payload);
+    if (res && res.status === 'success' && res.data) {
+      applyServerPhotoUrlsToLocalRecord(record.tiket, res.data);
+    }
+    return res;
+  } catch (err) {
+    console.warn('Review foto disimpan di lokal, gagal kirim ke backend:', err);
+    return null;
   }
 }
 
@@ -432,7 +556,7 @@ async function deleteRecordOnBackend(tiket) {
   }
 }
 
-function optimizePhotoForUpload(dataUrl, maxDim = 600) {
+function optimizePhotoForUpload(dataUrl, maxDim = 800) {
   return new Promise(resolve => {
     const img = new Image();
     img.onload = () => {
@@ -452,11 +576,111 @@ function optimizePhotoForUpload(dataUrl, maxDim = 600) {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, w, h);
-      resolve(canvas.toDataURL('image/png', 0.88));
+      resolve(canvas.toDataURL('image/png', 0.92));
     };
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+}
+
+// ============================================================================
+// HELPER GOOGLE DRIVE, PHOTO META & STATUS BADGE
+// ============================================================================
+
+function extractDriveFileId(url) {
+  if (!url) return '';
+  const str = String(url).trim();
+  const idParam = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idParam && idParam[1]) return idParam[1];
+  const pathMatch = str.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
+  return '';
+}
+
+/**
+ * Konversi URL Google Drive ke format thumbnail resolusi tinggi agar andal dirender di <img>
+ */
+function normalizeDriveImageUrl(url) {
+  if (!url) return '';
+  const str = String(url).trim();
+  if (str.startsWith('data:image') || str.startsWith('assets/')) return str;
+  if (str.includes('drive.google.com')) {
+    const fileId = extractDriveFileId(str);
+    if (fileId) {
+      return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`;
+    }
+  }
+  return str;
+}
+
+function getDriveDirectDownloadUrl(url) {
+  const fileId = extractDriveFileId(url);
+  if (!fileId) return '';
+  return `https://drive.google.com/uc?export=download&id=${fileId}`;
+}
+
+function normalizePhotoMeta(rawMeta, defaultSource = 'auto') {
+  let obj = rawMeta;
+  if (typeof rawMeta === 'string') {
+    try {
+      obj = JSON.parse(rawMeta);
+    } catch (e) {
+      obj = null;
+    }
+  }
+  if (!obj || typeof obj !== 'object') {
+    return { ...DEFAULT_PHOTO_META, source: defaultSource || 'auto' };
+  }
+  return {
+    scale: Number.isFinite(Number(obj.scale)) && Number(obj.scale) > 0 ? Number(obj.scale) : 100,
+    offsetX: Number.isFinite(Number(obj.offsetX)) ? Number(obj.offsetX) : 0,
+    offsetY: Number.isFinite(Number(obj.offsetY)) ? Number(obj.offsetY) : 0,
+    source: String(obj.source || defaultSource || 'auto').trim(),
+    note: String(obj.note || '').trim()
+  };
+}
+
+/**
+ * Menghasilkan CSS transform berbasis persentase agar posisi/skala foto 100% identik
+ * antara Live Preview (320x507px), Modal Review, Modal Cetak, dan Print Fisik CR-80 (54x85.6mm).
+ * Referensi layer foto di layar: 260px x 440px.
+ */
+function buildPhotoTransformStyle(rawMeta) {
+  const meta = normalizePhotoMeta(rawMeta);
+  const scaleFactor = (meta.scale / 100).toFixed(3);
+  const pctX = ((meta.offsetX / 260) * 100).toFixed(2);
+  const pctY = ((meta.offsetY / 440) * 100).toFixed(2);
+  return `translate(${pctX}%, ${pctY}%) scale(${scaleFactor})`;
+}
+
+function getPhotoStatusBadgeMeta(photoStatus) {
+  const st = String(photoStatus || 'Menunggu Review').trim();
+  if (st === 'Siap Cetak') {
+    return {
+      label: 'Siap Cetak',
+      badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      icon: 'fa-solid fa-circle-check text-emerald-600'
+    };
+  }
+  if (st === 'Perlu Edit Manual') {
+    return {
+      label: 'Perlu Edit Manual',
+      badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+      icon: 'fa-solid fa-pen-ruler text-rose-600'
+    };
+  }
+  if (st === 'Foto di Kantor') {
+    return {
+      label: 'Foto di Kantor',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      icon: 'fa-solid fa-camera text-slate-500'
+    };
+  }
+  return {
+    label: 'Menunggu Review',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+    icon: 'fa-solid fa-eye text-amber-600'
+  };
 }
 
 // ============================================================================
@@ -471,17 +695,25 @@ function normalizeRecord(raw) {
   const no_hp = String(raw.no_hp || raw.whatsapp || raw.noHp || '').replace(/^'/, '').trim();
   const unitKerja = String(raw.unitKerja || raw.bidang || '').trim();
   const jabatan = String(raw.jabatan || '').trim();
-  const rawFoto = raw.foto || raw.photo || '';
+
+  const rawFinal = raw.final_photo || raw.foto || raw.photo || '';
+  const rawOriginal = raw.original_photo || '';
 
   const isOfficeOption = (
+    raw.photo_status === 'Foto di Kantor' ||
     raw.photoReady === 'not_ready' ||
-    !rawFoto ||
-    rawFoto === 'null' ||
-    rawFoto === DEFAULT_TABLE_AVATAR
+    !rawFinal ||
+    rawFinal === 'null' ||
+    rawFinal === DEFAULT_TABLE_AVATAR
   );
 
-  const foto = isOfficeOption ? DEFAULT_TABLE_AVATAR : String(rawFoto);
+  const final_photo = isOfficeOption ? DEFAULT_TABLE_AVATAR : normalizeDriveImageUrl(rawFinal);
+  const original_photo = rawOriginal ? normalizeDriveImageUrl(rawOriginal) : '';
   const status = String(raw.status || 'Menunggu Verifikasi').trim();
+  const photo_status = String(
+    raw.photo_status || (isOfficeOption ? 'Foto di Kantor' : 'Menunggu Review')
+  ).trim();
+  const photo_meta = normalizePhotoMeta(raw.photo_meta, isOfficeOption ? 'office' : 'auto');
 
   return {
     tiket,
@@ -496,8 +728,12 @@ function normalizeRecord(raw) {
     unitKerja,
     bidang: unitKerja,
     jabatan,
-    foto,
-    photo: foto,
+    foto: final_photo,
+    photo: final_photo,
+    original_photo,
+    final_photo,
+    photo_status,
+    photo_meta,
     photoReady: isOfficeOption ? 'not_ready' : 'ready',
     status,
     createdAt: raw.createdAt || tanggal
@@ -507,24 +743,27 @@ function normalizeRecord(raw) {
 /**
  * Helper: Mendapatkan URL foto untuk ditampilkan pada Tabel Dashboard Status
  * - Pegawai dengan Opsi "Foto di Kantor": tampilkan avatar/siluet kosong default netral (`assets/default-avatar.png`)
- * - Pegawai dengan Opsi "Unggah Foto Mandiri": tampilkan thumbnail foto asli pegawai yang diunggah dan diproses
+ * - Pegawai dengan Opsi "Unggah Foto Mandiri": tampilkan thumbnail `final_photo` yang sudah diproses/diedit
  */
 function getTableAvatarSrc(record) {
-  if (!record || record.photoReady === 'not_ready' || !record.foto || record.foto === 'null' || record.foto === DEFAULT_TABLE_AVATAR) {
+  const candidate = record ? (record.final_photo || record.foto) : '';
+  if (!record || record.photoReady === 'not_ready' || !candidate || candidate === 'null' || candidate === DEFAULT_TABLE_AVATAR) {
     return DEFAULT_TABLE_AVATAR;
   }
-  return record.foto;
+  return normalizeDriveImageUrl(candidate);
 }
 
 /**
  * Helper: Mendapatkan URL foto untuk ditampilkan pada Kartu ID (Live Preview & Cetak)
- * - Jika belum ada foto unggahan mandiri (atau memilih "Opsi Foto di Kantor"), tampilkan sampel foto setengah badan PNG transparan (`assets/sample_pegawai_setengah_badan.png`)
+ * Selalu menggunakan `final_photo` (tidak pernah `original_photo`).
+ * Jika belum ada foto unggahan mandiri (atau memilih "Opsi Foto di Kantor"), tampilkan sampel setengah badan PNG transparan.
  */
 function getCardPhotoSrc(record) {
-  if (!record || record.photoReady === 'not_ready' || !record.foto || record.foto === 'null' || record.foto === DEFAULT_TABLE_AVATAR) {
+  const candidate = record ? (record.final_photo || record.foto) : '';
+  if (!record || record.photoReady === 'not_ready' || !candidate || candidate === 'null' || candidate === DEFAULT_TABLE_AVATAR) {
     return DEFAULT_CARD_SAMPLE_PHOTO;
   }
-  return record.foto;
+  return normalizeDriveImageUrl(candidate);
 }
 
 function loadDataFromStorage() {
@@ -532,18 +771,35 @@ function loadDataFromStorage() {
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      idCardRecords = Array.isArray(parsed) ? parsed.map(normalizeRecord) : [...DEFAULT_DEMO_RECORDS];
+      idCardRecords = Array.isArray(parsed) ? parsed.map(normalizeRecord) : [...DEFAULT_DEMO_RECORDS].map(normalizeRecord);
     } catch (e) {
-      idCardRecords = [...DEFAULT_DEMO_RECORDS];
+      idCardRecords = [...DEFAULT_DEMO_RECORDS].map(normalizeRecord);
     }
   } else {
-    idCardRecords = [...DEFAULT_DEMO_RECORDS];
+    idCardRecords = [...DEFAULT_DEMO_RECORDS].map(normalizeRecord);
     saveDataToStorage();
   }
 }
 
 function saveDataToStorage() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(idCardRecords));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(idCardRecords));
+  } catch (err) {
+    // Pengaman QuotaExceededError jika beberapa berkas foto asli masih berformat Base64 saat mode offline
+    console.warn('Batas kuota localStorage tercapai, meringkas cache Base64 original_photo lokal:', err);
+    try {
+      const compactRecords = idCardRecords.map(rec => {
+        const copy = { ...rec };
+        if (copy.original_photo && copy.original_photo.startsWith('data:image') && copy.original_photo.length > 150000) {
+          copy.original_photo = '';
+        }
+        return copy;
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compactRecords));
+    } catch (e2) {
+      console.error('Gagal menyimpan cache ke localStorage:', e2);
+    }
+  }
   updateStats();
 }
 
@@ -755,11 +1011,19 @@ function updateLivePreview() {
     } else if (!userHasUploadedPhoto || !processedPhotoData) {
       // Unggah Foto Mandiri (belum memilih berkas) -> Tampilkan sampel setengah badan PNG transparan & dukung slider
       previewPhoto.src = DEFAULT_CARD_SAMPLE_PHOTO;
-      previewPhoto.style.transform = `scale(${photoScale / 100}) translateY(${photoOffset}px)`;
+      previewPhoto.style.transform = buildPhotoTransformStyle({
+        scale: photoScale,
+        offsetX: photoOffsetX,
+        offsetY: photoOffset
+      });
     } else {
-      // Unggah Foto Mandiri -> Tampilkan foto asli hasil pemotongan latar belakang transparan secara proporsional
+      // Unggah Foto Mandiri -> Tampilkan draf final_photo hasil pemotongan latar belakang transparan secara proporsional
       previewPhoto.src = processedPhotoData;
-      previewPhoto.style.transform = `scale(${photoScale / 100}) translateY(${photoOffset}px)`;
+      previewPhoto.style.transform = buildPhotoTransformStyle({
+        scale: photoScale,
+        offsetX: photoOffsetX,
+        offsetY: photoOffset
+      });
     }
     previewPhoto.style.objectFit = 'contain';
     previewPhoto.style.objectPosition = 'bottom left';
@@ -833,7 +1097,7 @@ function formatIndonesianDate(dateStr) {
 }
 
 // ============================================================================
-// VALIDASI BERKAS FOTO (.JPG, .JPEG, .PNG MAKS 5 MB) & PEMBACAAN FILEREADER
+// VALIDASI BERKAS FOTO (.JPG, .JPEG, .PNG MAKS 2 MB) & PEMBACAAN FILEREADER
 // ============================================================================
 
 function validatePhotoFileObject(file) {
@@ -856,7 +1120,7 @@ function validatePhotoFileObject(file) {
     const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
     return {
       valid: false,
-      message: `Ukuran berkas (${sizeMB} MB) melebihi batas maksimal 5 MB!`
+      message: `Ukuran berkas (${sizeMB} MB) melebihi batas maksimal 2 MB!`
     };
   }
 
@@ -977,15 +1241,157 @@ function updateTolerance(val) {
 }
 
 function updatePhotoScale(val) {
-  photoScale = val;
-  document.getElementById('scale-val').textContent = `${val}%`;
+  photoScale = Number(val) || 100;
+  document.getElementById('scale-val').textContent = `${photoScale}%`;
+  updateLivePreview();
+}
+
+function updatePhotoOffsetX(val) {
+  photoOffsetX = Number(val) || 0;
+  const el = document.getElementById('offset-x-val');
+  if (el) el.textContent = `${photoOffsetX}px`;
   updateLivePreview();
 }
 
 function updatePhotoOffset(val) {
-  photoOffset = val;
-  document.getElementById('offset-val').textContent = `${val}px`;
+  photoOffset = Number(val) || 0;
+  document.getElementById('offset-val').textContent = `${photoOffset}px`;
   updateLivePreview();
+}
+
+/**
+ * Engine Pemotongan Latar Belakang Otomatis Berbasis Canvas (Reusable untuk Form Pegawai & Modal Review Admin)
+ */
+function removeBackgroundFromDataUrl(sourceDataUrl, options = {}) {
+  const mode = options.mode || 'auto';
+  const tolerance = parseInt(options.tolerance !== undefined ? options.tolerance : '35', 10);
+  const customHex = options.customHex || '#ffffff';
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.getElementById('bg-processor-canvas') || document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        const maxDim = 800;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+
+        canvas.width = w;
+        canvas.height = h;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        // Jika gambar unggahan sudah berlatar transparan (PNG transparan) pada mode auto, pertahankan transparansinya
+        const topLeftAlpha = data[3];
+        const topRightAlpha = data[(w - 1) * 4 + 3];
+        if (mode === 'auto' && topLeftAlpha < 50 && topRightAlpha < 50) {
+          resolve(canvas.toDataURL('image/png'));
+          return;
+        }
+
+        let targetR = 255, targetG = 255, targetB = 255;
+        if (mode === 'auto') {
+          let rSum = 0, gSum = 0, bSum = 0, count = 0;
+          const samplePoints = [
+            [0, 0], [2, 2], [w - 1, 0], [w - 3, 2],
+            [0, Math.floor(h * 0.15)], [w - 1, Math.floor(h * 0.15)],
+            [Math.floor(w * 0.2), 0], [Math.floor(w * 0.8), 0]
+          ];
+          samplePoints.forEach(([sx, sy]) => {
+            const x = Math.max(0, Math.min(w - 1, sx));
+            const y = Math.max(0, Math.min(h - 1, sy));
+            const idx = (y * w + x) * 4;
+            if (data[idx + 3] > 128) {
+              rSum += data[idx];
+              gSum += data[idx + 1];
+              bSum += data[idx + 2];
+              count++;
+            }
+          });
+          if (count > 0) {
+            targetR = rSum / count;
+            targetG = gSum / count;
+            targetB = bSum / count;
+          }
+        } else if (mode === 'blue') {
+          targetR = 30; targetG = 90; targetB = 180;
+        } else if (mode === 'red') {
+          targetR = 190; targetG = 30; targetB = 30;
+        } else if (mode === 'white') {
+          targetR = 248; targetG = 248; targetB = 248;
+        } else if (mode === 'custom') {
+          const rgb = hexToRgb(customHex);
+          targetR = rgb.r; targetG = rgb.g; targetB = rgb.b;
+        }
+
+        // Flood-fill dari tepi atas, tepi kiri atas, dan tepi kanan atas
+        // Jangan memulai flood-fill dari tepi bawah (y = h - 1) agar baju putih pegawai tidak ikut terhapus
+        const visited = new Uint8Array(w * h);
+        const queue = [];
+        for (let x = 0; x < w; x++) {
+          queue.push(x, 0);
+        }
+        const sideMaxY = Math.floor(h * 0.88);
+        for (let y = 0; y < sideMaxY; y++) {
+          queue.push(0, y);
+          queue.push(w - 1, y);
+        }
+
+        const effectiveTolerance = (mode === 'white' || (mode === 'auto' && targetR > 225 && targetG > 225 && targetB > 225))
+          ? Math.max(tolerance, 38)
+          : tolerance;
+        const featherDist = 14;
+
+        let qHead = 0;
+        while (qHead < queue.length) {
+          const cx = queue[qHead++];
+          const cy = queue[qHead++];
+          const cIdx = cy * w + cx;
+          if (visited[cIdx]) continue;
+          visited[cIdx] = 1;
+
+          const pIdx = cIdx * 4;
+          const dr = data[pIdx] - targetR;
+          const dg = data[pIdx + 1] - targetG;
+          const db = data[pIdx + 2] - targetB;
+          const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+
+          if (dist <= effectiveTolerance) {
+            data[pIdx + 3] = 0;
+            if (cx + 1 < w && !visited[cy * w + (cx + 1)]) queue.push(cx + 1, cy);
+            if (cx - 1 >= 0 && !visited[cy * w + (cx - 1)]) queue.push(cx - 1, cy);
+            if (cy + 1 < h && !visited[(cy + 1) * w + cx]) queue.push(cx, cy + 1);
+            if (cy - 1 >= 0 && !visited[(cy - 1) * w + cx]) queue.push(cx, cy - 1);
+          } else if (dist <= effectiveTolerance + featherDist) {
+            const alphaRatio = (dist - effectiveTolerance) / featherDist;
+            data[pIdx + 3] = Math.min(data[pIdx + 3], Math.round(255 * alphaRatio));
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = (err) => reject(err);
+    img.src = sourceDataUrl;
+  });
 }
 
 function runSmartBackgroundRemoval() {
@@ -996,137 +1402,27 @@ function runSmartBackgroundRemoval() {
     return;
   }
 
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    const canvas = document.getElementById('bg-processor-canvas');
-    const ctx = canvas.getContext('2d');
+  const mode = document.getElementById('bg-color-mode')?.value || 'auto';
+  const tolerance = parseInt(document.getElementById('bg-tolerance')?.value || '35', 10);
+  const customContainer = document.getElementById('custom-color-container');
+  if (customContainer) {
+    if (mode === 'custom') customContainer.classList.remove('hidden');
+    else customContainer.classList.add('hidden');
+  }
+  const customHex = document.getElementById('bg-custom-color')?.value || '#ffffff';
+  const hexLabel = document.getElementById('custom-color-hex');
+  if (mode === 'custom' && hexLabel) hexLabel.textContent = customHex;
 
-    const maxDim = 750;
-    let w = img.width;
-    let h = img.height;
-    if (w > maxDim || h > maxDim) {
-      if (w > h) {
-        h = Math.round((h * maxDim) / w);
-        w = maxDim;
-      } else {
-        w = Math.round((w * maxDim) / h);
-        h = maxDim;
-      }
-    }
-
-    canvas.width = w;
-    canvas.height = h;
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-
-    const mode = document.getElementById('bg-color-mode')?.value || 'auto';
-    const tolerance = parseInt(document.getElementById('bg-tolerance')?.value || '35', 10);
-    const customContainer = document.getElementById('custom-color-container');
-    if (customContainer) {
-      if (mode === 'custom') customContainer.classList.remove('hidden');
-      else customContainer.classList.add('hidden');
-    }
-
-    // Jika gambar unggahan sudah berlatar transparan (PNG transparan) pada mode auto, pertahankan transparansinya
-    const topLeftAlpha = data[3];
-    const topRightAlpha = data[(w - 1) * 4 + 3];
-    if (mode === 'auto' && topLeftAlpha < 50 && topRightAlpha < 50) {
-      processedPhotoData = canvas.toDataURL('image/png');
+  removeBackgroundFromDataUrl(rawUploadedPhotoData, { mode, tolerance, customHex })
+    .then(resultDataUrl => {
+      processedPhotoData = resultDataUrl;
       updateLivePreview();
-      return;
-    }
-
-    let targetR = 255, targetG = 255, targetB = 255;
-    if (mode === 'auto') {
-      let rSum = 0, gSum = 0, bSum = 0, count = 0;
-      const samplePoints = [
-        [0, 0], [2, 2], [w - 1, 0], [w - 3, 2],
-        [0, Math.floor(h * 0.15)], [w - 1, Math.floor(h * 0.15)],
-        [Math.floor(w * 0.2), 0], [Math.floor(w * 0.8), 0]
-      ];
-      samplePoints.forEach(([sx, sy]) => {
-        const x = Math.max(0, Math.min(w - 1, sx));
-        const y = Math.max(0, Math.min(h - 1, sy));
-        const idx = (y * w + x) * 4;
-        if (data[idx + 3] > 128) {
-          rSum += data[idx];
-          gSum += data[idx + 1];
-          bSum += data[idx + 2];
-          count++;
-        }
-      });
-      if (count > 0) {
-        targetR = rSum / count;
-        targetG = gSum / count;
-        targetB = bSum / count;
-      }
-    } else if (mode === 'blue') {
-      targetR = 30; targetG = 90; targetB = 180;
-    } else if (mode === 'red') {
-      targetR = 190; targetG = 30; targetB = 30;
-    } else if (mode === 'white') {
-      targetR = 248; targetG = 248; targetB = 248;
-    } else if (mode === 'custom') {
-      const hex = document.getElementById('bg-custom-color')?.value || '#ffffff';
-      const hexLabel = document.getElementById('custom-color-hex');
-      if (hexLabel) hexLabel.textContent = hex;
-      const rgb = hexToRgb(hex);
-      targetR = rgb.r; targetG = rgb.g; targetB = rgb.b;
-    }
-
-    // Flood-fill dari tepi atas, tepi kiri atas, dan tepi kanan atas
-    // Jangan memulai flood-fill dari tepi bawah (y = h - 1) agar baju putih pegawai tidak ikut terhapus
-    const visited = new Uint8Array(w * h);
-    const queue = [];
-    for (let x = 0; x < w; x++) {
-      queue.push(x, 0);
-    }
-    const sideMaxY = Math.floor(h * 0.88);
-    for (let y = 0; y < sideMaxY; y++) {
-      queue.push(0, y);
-      queue.push(w - 1, y);
-    }
-
-    const effectiveTolerance = (mode === 'white' || (mode === 'auto' && targetR > 225 && targetG > 225 && targetB > 225))
-      ? Math.max(tolerance, 38)
-      : tolerance;
-    const featherDist = 14;
-
-    let qHead = 0;
-    while (qHead < queue.length) {
-      const cx = queue[qHead++];
-      const cy = queue[qHead++];
-      const cIdx = cy * w + cx;
-      if (visited[cIdx]) continue;
-      visited[cIdx] = 1;
-
-      const pIdx = cIdx * 4;
-      const dr = data[pIdx] - targetR;
-      const dg = data[pIdx + 1] - targetG;
-      const db = data[pIdx + 2] - targetB;
-      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-
-      if (dist <= effectiveTolerance) {
-        data[pIdx + 3] = 0;
-        if (cx + 1 < w && !visited[cy * w + (cx + 1)]) queue.push(cx + 1, cy);
-        if (cx - 1 >= 0 && !visited[cy * w + (cx - 1)]) queue.push(cx - 1, cy);
-        if (cy + 1 < h && !visited[(cy + 1) * w + cx]) queue.push(cx, cy + 1);
-        if (cy - 1 >= 0 && !visited[(cy - 1) * w + cx]) queue.push(cx, cy - 1);
-      } else if (dist <= effectiveTolerance + featherDist) {
-        const alphaRatio = (dist - effectiveTolerance) / featherDist;
-        data[pIdx + 3] = Math.min(data[pIdx + 3], Math.round(255 * alphaRatio));
-      }
-    }
-
-    ctx.putImageData(imgData, 0, 0);
-    processedPhotoData = canvas.toDataURL('image/png');
-    updateLivePreview();
-  };
-  img.src = rawUploadedPhotoData;
+    })
+    .catch(err => {
+      console.warn('Gagal memproses hapus background otomatis, gunakan foto asli:', err);
+      processedPhotoData = rawUploadedPhotoData;
+      updateLivePreview();
+    });
 }
 
 function hexToRgb(hex) {
@@ -1267,21 +1563,29 @@ function handleFormSubmit(event) {
     return;
   }
 
-  // 4. Penanganan Pasfoto (Unggah Foto Mandiri vs Opsi Foto di Kantor)
+  // 4. Penanganan Pasfoto Ganda (original_photo asli utuh + draf final_photo hasil olahan)
+  let originalFoto = '';
   let finalFoto = DEFAULT_TABLE_AVATAR;
   let finalPhotoReady = 'not_ready';
+  let photoStatus = 'Foto di Kantor';
+  let photoMeta = { scale: 100, offsetX: 0, offsetY: 0, source: 'office', note: '' };
 
   if (photoOption === 'ready') {
     if (!userHasUploadedPhoto || !processedPhotoData) {
-      showFormValidationAlert('Anda memilih opsi "Unggah Foto Mandiri", namun belum memilih berkas foto (.jpg, .jpeg, atau .png maks 5 MB). Silakan unggah foto Anda terlebih dahulu atau pilih "Opsi Foto di Kantor".');
+      showFormValidationAlert('Anda memilih opsi "Unggah Foto Mandiri", namun belum memilih berkas foto (.jpg, .jpeg, atau .png maks 2 MB). Silakan unggah foto Anda terlebih dahulu atau pilih "Opsi Foto di Kantor".');
       return;
     }
-    finalFoto = processedPhotoData; // Base64 Data URL asli hasil pemotongan background
+    originalFoto = rawUploadedPhotoData; // Foto asli utuh belum diedit
+    finalFoto = processedPhotoData;      // Draf foto final hasil auto-remove BG
     finalPhotoReady = 'ready';
-  } else {
-    // Opsi Foto di Kantor -> tetapkan avatar/siluet kosong default netral untuk tabel status antrean
-    finalFoto = DEFAULT_TABLE_AVATAR;
-    finalPhotoReady = 'not_ready';
+    photoStatus = 'Menunggu Review';
+    photoMeta = {
+      scale: Number(photoScale) || 100,
+      offsetX: Number(photoOffsetX) || 0,
+      offsetY: Number(photoOffset) || 0,
+      source: 'auto',
+      note: ''
+    };
   }
 
   // 5. Pembuatan Nomor Tiket Otomatis (KMN-2026-XXXX) & Tanggal (YYYY-MM-DD)
@@ -1296,6 +1600,10 @@ function handleFormSubmit(event) {
     unitKerja,
     jabatan,
     foto: finalFoto,
+    original_photo: originalFoto,
+    final_photo: finalFoto,
+    photo_status: photoStatus,
+    photo_meta: photoMeta,
     photoReady: finalPhotoReady,
     status: 'Menunggu Verifikasi'
   });
@@ -1305,7 +1613,7 @@ function handleFormSubmit(event) {
   renderDashboardTable();
   renderAdminTable();
 
-  // Kirim ke Backend Google Apps Script (action: "create", menyertakan no_hp / whatsapp)
+  // Kirim ke Backend Google Apps Script (action: "create", menyertakan original_photo, final_photo, photo_status, photo_meta)
   sendRecordToBackend(newRecord);
 
   lastSubmittedId = tiket;
@@ -1323,18 +1631,23 @@ function resetIdCardForm() {
   rawUploadedPhotoData = DEFAULT_CARD_SAMPLE_PHOTO;
   processedPhotoData = DEFAULT_CARD_SAMPLE_PHOTO;
   photoScale = 100;
+  photoOffsetX = 0;
   photoOffset = 0;
 
   const scaleSlider = document.getElementById('photo-scale');
+  const offsetXSlider = document.getElementById('photo-offset-x');
   const offsetSlider = document.getElementById('photo-offset');
   const scaleVal = document.getElementById('scale-val');
+  const offsetXVal = document.getElementById('offset-x-val');
   const offsetVal = document.getElementById('offset-val');
   const bgRemovalToggle = document.getElementById('toggle-bg-removal');
   const bgControls = document.getElementById('bg-remover-controls');
 
   if (scaleSlider) scaleSlider.value = '100';
+  if (offsetXSlider) offsetXSlider.value = '0';
   if (offsetSlider) offsetSlider.value = '0';
   if (scaleVal) scaleVal.textContent = '100%';
+  if (offsetXVal) offsetXVal.textContent = '0px';
   if (offsetVal) offsetVal.textContent = '0px';
   if (bgRemovalToggle) bgRemovalToggle.checked = true;
   if (bgControls) bgControls.classList.remove('hidden');
@@ -2055,6 +2368,7 @@ function renderAdminTable() {
   const emptyState = document.getElementById('admin-table-empty-state');
   const search = (document.getElementById('admin-search-input')?.value || '').toLowerCase().trim();
   const selectedUnit = document.getElementById('admin-filter-unit')?.value || 'all';
+  const selectedPhotoStatus = document.getElementById('admin-filter-photo-status')?.value || 'all';
 
   if (!tbody) return;
 
@@ -2074,6 +2388,7 @@ function renderAdminTable() {
   const filtered = idCardRecords.filter(item => {
     const matchesFilter = (currentAdminFilter === 'all') || (item.status === currentAdminFilter);
     const matchesUnit = (selectedUnit === 'all') || (item.unitKerja === selectedUnit);
+    const matchesPhotoStatus = (selectedPhotoStatus === 'all') || ((item.photo_status || 'Menunggu Review') === selectedPhotoStatus);
     const matchesSearch = !search ||
       (item.tiket || '').toLowerCase().includes(search) ||
       (item.nama || '').toLowerCase().includes(search) ||
@@ -2081,7 +2396,7 @@ function renderAdminTable() {
       (item.no_hp || '').toLowerCase().includes(search) ||
       (item.unitKerja || '').toLowerCase().includes(search) ||
       (item.jabatan || '').toLowerCase().includes(search);
-    return matchesFilter && matchesUnit && matchesSearch;
+    return matchesFilter && matchesUnit && matchesPhotoStatus && matchesSearch;
   });
 
   tbody.innerHTML = '';
@@ -2106,9 +2421,19 @@ function renderAdminTable() {
          </a>`
       : `<span class="text-xs text-slate-400 italic">Belum diisi</span>`;
 
+    const photoBadge = getPhotoStatusBadgeMeta(record.photo_status);
+    const photoSource = (record.photo_meta && record.photo_meta.source) || 'auto';
+    const sourceSubtext = record.photo_status === 'Foto di Kantor'
+      ? 'Belum difoto'
+      : (photoSource === 'manual' ? 'Edit Manual' : 'Auto-BG');
+    const reviewNoteTitle = (record.photo_meta && record.photo_meta.note)
+      ? `Catatan: ${record.photo_meta.note}`
+      : 'Klik Review Foto untuk melihat foto asli, download, atau re-upload hasil edit manual';
+
     tr.innerHTML = `
       <td class="py-3.5 px-4 sm:px-5 align-middle font-mono font-bold text-xs text-emerald-800 whitespace-nowrap">
-        ${escapeHtml(record.tiket)}
+        <div>${escapeHtml(record.tiket)}</div>
+        <div class="text-[10px] font-sans font-medium text-slate-400">${escapeHtml(record.tanggal)}</div>
       </td>
       <td class="py-3.5 px-4 sm:px-5 align-middle">
         <div class="flex items-center space-x-3">
@@ -2126,8 +2451,14 @@ function renderAdminTable() {
         <p class="font-bold text-emerald-950 text-xs">${escapeHtml(record.unitKerja)}</p>
         <p class="text-xs text-slate-500">${escapeHtml(record.jabatan)}</p>
       </td>
-      <td class="py-3.5 px-4 sm:px-5 align-middle text-xs text-slate-500 whitespace-nowrap">
-        ${escapeHtml(record.tanggal)}
+      <td class="py-3.5 px-4 sm:px-5 align-middle text-center whitespace-nowrap">
+        <button type="button" onclick="openAdminPhotoReviewModal('${escapeHtml(record.tiket)}')" title="${escapeHtml(reviewNoteTitle)}" class="inline-flex flex-col items-center group">
+          <span class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${photoBadge.badgeClass} group-hover:shadow-xs transition">
+            <i class="${photoBadge.icon}"></i>
+            <span>${escapeHtml(photoBadge.label)}</span>
+          </span>
+          <span class="text-[10px] text-slate-400 font-semibold mt-0.5">${escapeHtml(sourceSubtext)}</span>
+        </button>
       </td>
       <td class="py-3.5 px-4 sm:px-5 align-middle text-center whitespace-nowrap">
         <select onchange="handleAdminStatusChange('${escapeHtml(record.tiket)}', this.value)" class="text-xs font-bold px-3 py-1.5 rounded-xl border cursor-pointer ${
@@ -2142,6 +2473,10 @@ function renderAdminTable() {
       </td>
       <td class="py-3.5 px-4 sm:px-5 align-middle text-center whitespace-nowrap">
         <div class="flex items-center justify-center space-x-1.5">
+          <button type="button" onclick="openAdminPhotoReviewModal('${escapeHtml(record.tiket)}')" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs transition flex items-center space-x-1" title="Review Foto Asli, Download &amp; Re-upload Foto Final">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span>Review Foto</span>
+          </button>
           <button type="button" onclick="openAdminEditModal('${escapeHtml(record.tiket)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition flex items-center space-x-1" title="Edit Biodata Pegawai">
             <i class="fa-solid fa-pen-to-square"></i>
             <span>Edit</span>
@@ -2191,6 +2526,7 @@ function handleAdminDeleteRecord(tiket) {
 
 // Modal Edit Biodata Pegawai (PRD 3.3.1 - termasuk Nomor HP/WhatsApp eksklusif Admin)
 let adminEditPhotoData = null;
+let adminEditPhotoChanged = false;
 
 function openAdminEditModal(tiket) {
   const record = idCardRecords.find(r => r.tiket === tiket || r.id === tiket);
@@ -2209,7 +2545,8 @@ function openAdminEditModal(tiket) {
   document.getElementById('admin-edit-date').value = record.tanggal || getTodayDateString();
 
   const photoPreview = document.getElementById('admin-edit-photo-preview');
-  adminEditPhotoData = record.foto || DEFAULT_TABLE_AVATAR;
+  adminEditPhotoData = record.final_photo || record.foto || DEFAULT_TABLE_AVATAR;
+  adminEditPhotoChanged = false;
   if (photoPreview) {
     photoPreview.src = getTableAvatarSrc(record);
   }
@@ -2229,6 +2566,7 @@ function openAdminEditModal(tiket) {
       const reader = new FileReader();
       reader.onload = (re) => {
         adminEditPhotoData = re.target.result;
+        adminEditPhotoChanged = true;
         if (photoPreview) photoPreview.src = adminEditPhotoData;
       };
       reader.readAsDataURL(file);
@@ -2278,10 +2616,19 @@ function handleAdminSaveEdit(e) {
   record.tanggal = tanggal;
   record.date = tanggal;
 
-  if (adminEditPhotoData) {
+  if (adminEditPhotoChanged && adminEditPhotoData) {
+    record.final_photo = adminEditPhotoData;
     record.foto = adminEditPhotoData;
     record.photo = adminEditPhotoData;
     record.photoReady = (adminEditPhotoData !== DEFAULT_TABLE_AVATAR) ? 'ready' : 'not_ready';
+    if (!record.original_photo) {
+      record.original_photo = adminEditPhotoData;
+    }
+    record.photo_status = 'Siap Cetak';
+    record.photo_meta = normalizePhotoMeta({
+      ...(record.photo_meta || DEFAULT_PHOTO_META),
+      source: 'manual'
+    }, 'manual');
   }
 
   saveDataToStorage();
@@ -2354,7 +2701,8 @@ function handleAdminSubmitNewEmployee(e) {
 
   const tiket = generateTicketCode();
   const tanggal = getTodayDateString();
-  const foto = adminAddPhotoData || DEFAULT_TABLE_AVATAR;
+  const hasPhoto = Boolean(adminAddPhotoData);
+  const foto = hasPhoto ? adminAddPhotoData : DEFAULT_TABLE_AVATAR;
 
   const newRecord = normalizeRecord({
     tiket,
@@ -2366,7 +2714,11 @@ function handleAdminSubmitNewEmployee(e) {
     unitKerja,
     jabatan,
     foto,
-    photoReady: adminAddPhotoData ? 'ready' : 'not_ready',
+    original_photo: hasPhoto ? adminAddPhotoData : '',
+    final_photo: foto,
+    photo_status: hasPhoto ? 'Siap Cetak' : 'Foto di Kantor',
+    photo_meta: { scale: 100, offsetX: 0, offsetY: 0, source: hasPhoto ? 'manual' : 'office', note: '' },
+    photoReady: hasPhoto ? 'ready' : 'not_ready',
     status
   });
 
@@ -2581,7 +2933,475 @@ function handleResetBackSettingsToDefault() {
 }
 
 // ============================================================================
+// MODUL REVIEW, PENYESUAIAN & EDIT MANUAL FOTO (KHUSUS PANEL ADMIN)
+// Memisahkan original_photo (mentah) vs final_photo (template & cetak CR-80)
+// ============================================================================
+
+let currentReviewRecord = null;
+let reviewOriginalPhotoData = '';
+let reviewOriginalPhotoChanged = false;
+let reviewOriginalBase64Cache = '';
+let reviewFinalPhotoData = '';
+let reviewFinalPhotoChanged = false;
+let reviewPhotoMeta = { ...DEFAULT_PHOTO_META };
+
+function openAdminPhotoReviewModal(tiket) {
+  const record = idCardRecords.find(r => r.tiket === tiket || r.id === tiket);
+  if (!record) return;
+
+  currentReviewRecord = record;
+  reviewOriginalPhotoData = record.original_photo || '';
+  reviewOriginalPhotoChanged = false;
+  reviewOriginalBase64Cache = reviewOriginalPhotoData.startsWith('data:image') ? reviewOriginalPhotoData : '';
+  reviewFinalPhotoData = record.final_photo || record.foto || DEFAULT_TABLE_AVATAR;
+  reviewFinalPhotoChanged = false;
+  reviewPhotoMeta = normalizePhotoMeta(record.photo_meta, record.photoReady === 'not_ready' ? 'office' : 'auto');
+
+  const tiketBadge = document.getElementById('review-modal-tiket-badge');
+  const metaText = document.getElementById('review-modal-employee-meta');
+  if (tiketBadge) tiketBadge.textContent = record.tiket;
+  if (metaText) metaText.textContent = `${record.nama} • NIP. ${record.nip}`;
+
+  const statusSelect = document.getElementById('review-photo-status');
+  const noteInput = document.getElementById('review-photo-note');
+  if (statusSelect) statusSelect.value = record.photo_status || 'Menunggu Review';
+  if (noteInput) noteInput.value = reviewPhotoMeta.note || '';
+
+  const scaleSlider = document.getElementById('review-photo-scale');
+  const offsetXSlider = document.getElementById('review-photo-offset-x');
+  const offsetYSlider = document.getElementById('review-photo-offset-y');
+  if (scaleSlider) scaleSlider.value = String(reviewPhotoMeta.scale);
+  if (offsetXSlider) offsetXSlider.value = String(reviewPhotoMeta.offsetX);
+  if (offsetYSlider) offsetYSlider.value = String(reviewPhotoMeta.offsetY);
+
+  const uploadOrigInp = document.getElementById('review-upload-original-input');
+  const uploadFinalInp = document.getElementById('review-upload-final-input');
+  if (uploadOrigInp) uploadOrigInp.value = '';
+  if (uploadFinalInp) uploadFinalInp.value = '';
+
+  const bgModeSel = document.getElementById('review-bg-color-mode');
+  const bgTolSlider = document.getElementById('review-bg-tolerance');
+  const bgTolVal = document.getElementById('review-tolerance-val');
+  if (bgModeSel) bgModeSel.value = 'auto';
+  if (bgTolSlider) bgTolSlider.value = '35';
+  if (bgTolVal) bgTolVal.textContent = '35';
+
+  updateAdminReviewPreview();
+  document.getElementById('modal-admin-photo-review').classList.remove('hidden');
+}
+
+function closeAdminPhotoReviewModal() {
+  document.getElementById('modal-admin-photo-review').classList.add('hidden');
+  currentReviewRecord = null;
+}
+
+function openPhotoReviewFromPrintModal() {
+  if (!currentPrintingRecord) return;
+  const tiket = currentPrintingRecord.tiket;
+  closeAdminPrintModal();
+  openAdminPhotoReviewModal(tiket);
+}
+
+function updateAdminReviewTransform() {
+  const scaleVal = Number(document.getElementById('review-photo-scale')?.value || 100);
+  const offsetXVal = Number(document.getElementById('review-photo-offset-x')?.value || 0);
+  const offsetYVal = Number(document.getElementById('review-photo-offset-y')?.value || 0);
+
+  reviewPhotoMeta.scale = scaleVal;
+  reviewPhotoMeta.offsetX = offsetXVal;
+  reviewPhotoMeta.offsetY = offsetYVal;
+
+  updateAdminReviewPreview();
+}
+
+function resetAdminReviewTransform() {
+  reviewPhotoMeta.scale = 100;
+  reviewPhotoMeta.offsetX = 0;
+  reviewPhotoMeta.offsetY = 0;
+
+  const scaleSlider = document.getElementById('review-photo-scale');
+  const offsetXSlider = document.getElementById('review-photo-offset-x');
+  const offsetYSlider = document.getElementById('review-photo-offset-y');
+  if (scaleSlider) scaleSlider.value = '100';
+  if (offsetXSlider) offsetXSlider.value = '0';
+  if (offsetYSlider) offsetYSlider.value = '0';
+
+  updateAdminReviewPreview();
+}
+
+function updateAdminReviewPreview() {
+  if (!currentReviewRecord) return;
+  const record = currentReviewRecord;
+
+  // Badge status review
+  const currentStatus = document.getElementById('review-photo-status')?.value || record.photo_status || 'Menunggu Review';
+  const statusMeta = getPhotoStatusBadgeMeta(currentStatus);
+  const statusBadge = document.getElementById('review-modal-status-badge');
+  if (statusBadge) {
+    statusBadge.textContent = statusMeta.label;
+    statusBadge.className = `text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${statusMeta.badgeClass}`;
+  }
+
+  // Update label slider
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('review-scale-val', `${reviewPhotoMeta.scale}%`);
+  setTxt('review-offset-x-val', `${reviewPhotoMeta.offsetX}px`);
+  setTxt('review-offset-y-val', `${reviewPhotoMeta.offsetY}px`);
+
+  // Kartu A: Foto Asli (`original_photo`)
+  const origImg = document.getElementById('review-original-img');
+  const origEmpty = document.getElementById('review-original-empty');
+  const origBadge = document.getElementById('review-original-badge');
+  const btnDownloadOrig = document.getElementById('btn-download-original-photo');
+  const btnReprocess = document.getElementById('btn-reprocess-from-original');
+
+  const hasOriginal = Boolean(reviewOriginalPhotoData && reviewOriginalPhotoData !== DEFAULT_TABLE_AVATAR);
+  if (hasOriginal) {
+    if (origImg) {
+      origImg.src = normalizeDriveImageUrl(reviewOriginalPhotoData);
+      origImg.classList.remove('hidden');
+    }
+    if (origEmpty) origEmpty.classList.add('hidden');
+    if (origBadge) {
+      origBadge.textContent = 'Tersedia';
+      origBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
+    }
+    if (btnDownloadOrig) {
+      btnDownloadOrig.disabled = false;
+      btnDownloadOrig.classList.remove('opacity-40', 'cursor-not-allowed');
+    }
+    if (btnReprocess) {
+      btnReprocess.disabled = false;
+      btnReprocess.classList.remove('opacity-40', 'cursor-not-allowed');
+    }
+  } else {
+    if (origImg) origImg.classList.add('hidden');
+    if (origEmpty) origEmpty.classList.remove('hidden');
+    if (origBadge) {
+      origBadge.textContent = 'Kosong';
+      origBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600';
+    }
+    if (btnDownloadOrig) {
+      btnDownloadOrig.disabled = true;
+      btnDownloadOrig.classList.add('opacity-40', 'cursor-not-allowed');
+    }
+    if (btnReprocess) {
+      btnReprocess.disabled = true;
+      btnReprocess.classList.add('opacity-40', 'cursor-not-allowed');
+    }
+  }
+
+  // Kartu B: Foto Final (`final_photo`) di atas latar checkerboard
+  const hasFinal = Boolean(reviewFinalPhotoData && reviewFinalPhotoData !== DEFAULT_TABLE_AVATAR && reviewFinalPhotoData !== 'null');
+  const finalImg = document.getElementById('review-final-img');
+  const finalSourceBadge = document.getElementById('review-final-source-badge');
+  if (finalImg) {
+    finalImg.src = hasFinal ? normalizeDriveImageUrl(reviewFinalPhotoData) : DEFAULT_CARD_SAMPLE_PHOTO;
+  }
+  if (finalSourceBadge) {
+    if (!hasFinal) {
+      finalSourceBadge.textContent = 'Belum Ada (Sampel)';
+      finalSourceBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700';
+    } else if (reviewPhotoMeta.source === 'manual') {
+      finalSourceBadge.textContent = 'Edit Manual';
+      finalSourceBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800';
+    } else {
+      finalSourceBadge.textContent = 'Auto-BG';
+      finalSourceBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
+    }
+  }
+
+  // Pratinjau Kartu ID Sisi Depan (Hanya pakai final_photo + photo_meta)
+  const reviewCardFront = document.getElementById('review-card-front');
+  const reviewPhotoLayer = document.getElementById('review-card-photo-layer');
+  applyCardTemplateVisuals(reviewCardFront, null);
+  applyPhotoRatioClass(reviewPhotoLayer);
+
+  setTxt('review-card-front-name', record.nama.toUpperCase());
+  setTxt('review-card-front-nip', `NIP. ${record.nip}`);
+
+  const cardPhoto = document.getElementById('review-card-front-photo');
+  if (cardPhoto) {
+    cardPhoto.src = hasFinal ? normalizeDriveImageUrl(reviewFinalPhotoData) : DEFAULT_CARD_SAMPLE_PHOTO;
+    cardPhoto.style.transform = hasFinal ? buildPhotoTransformStyle(reviewPhotoMeta) : 'none';
+    cardPhoto.style.objectFit = 'contain';
+    cardPhoto.style.objectPosition = 'bottom left';
+  }
+}
+
+/**
+ * Helper: Memicu download file Data URL di browser dengan nama berkas presisi
+ */
+function triggerDataUrlDownload(dataUrl, fileName) {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+/**
+ * Mengambil Base64 foto asli (mendukung lokal Data URL, aset lokal, dan Google Drive via action: "get_photo_base64" Anti-CORS)
+ */
+async function resolveOriginalPhotoAsBase64(record, originalSrc) {
+  if (!originalSrc) return null;
+  if (originalSrc.startsWith('data:image')) {
+    const ext = originalSrc.includes('image/png') ? '.png' : '.jpg';
+    return {
+      dataUrl: originalSrc,
+      fileName: `${record.tiket}_${record.nip}_original${ext}`
+    };
+  }
+  if (reviewOriginalBase64Cache && reviewOriginalBase64Cache.startsWith('data:image')) {
+    const ext = reviewOriginalBase64Cache.includes('image/png') ? '.png' : '.jpg';
+    return {
+      dataUrl: reviewOriginalBase64Cache,
+      fileName: `${record.tiket}_${record.nip}_original${ext}`
+    };
+  }
+  if (originalSrc.startsWith('assets/')) {
+    const res = await fetch(originalSrc);
+    const blob = await res.blob();
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    reviewOriginalBase64Cache = dataUrl;
+    return {
+      dataUrl,
+      fileName: `${record.tiket}_${record.nip}_original.png`
+    };
+  }
+
+  // Ambil dari Google Drive via Apps Script (`action: "get_photo_base64"`) agar bebas CORS
+  const fileId = extractDriveFileId(originalSrc);
+  const res = await postToAppsScript({
+    action: 'get_photo_base64',
+    tiket: record.tiket,
+    variant: 'original',
+    file_id: fileId,
+    url: originalSrc
+  });
+  if (res && res.status === 'success' && res.dataUrl) {
+    reviewOriginalBase64Cache = res.dataUrl;
+    return {
+      dataUrl: res.dataUrl,
+      fileName: res.fileName || `${record.tiket}_${record.nip}_original.jpg`
+    };
+  }
+  return null;
+}
+
+async function handleDownloadOriginalPhoto() {
+  if (!currentReviewRecord || !reviewOriginalPhotoData) {
+    showToast('Foto asli belum tersedia untuk pengajuan ini.');
+    return;
+  }
+
+  const btn = document.getElementById('btn-download-original-photo');
+  const btnTxt = document.getElementById('btn-download-original-text');
+  if (btn) btn.disabled = true;
+  if (btnTxt) btnTxt.textContent = 'Menyiapkan unduhan...';
+
+  try {
+    const resolved = await resolveOriginalPhotoAsBase64(currentReviewRecord, reviewOriginalPhotoData);
+    if (resolved && resolved.dataUrl) {
+      triggerDataUrlDownload(resolved.dataUrl, resolved.fileName);
+      showToast(`Foto asli (${resolved.fileName}) berhasil diunduh!`);
+      return;
+    }
+
+    // Fallback langsung ke tautan download Google Drive
+    const directUrl = getDriveDirectDownloadUrl(reviewOriginalPhotoData);
+    if (directUrl) {
+      window.open(directUrl, '_blank', 'noopener');
+      showToast('Membuka unduhan langsung foto asli dari Google Drive.');
+    } else {
+      alert('Gagal mengunduh foto asli. Pastikan koneksi internet aktif dan Google Apps Script sudah di-deploy versi terbaru.');
+    }
+  } catch (err) {
+    const directUrl = getDriveDirectDownloadUrl(reviewOriginalPhotoData);
+    if (directUrl) {
+      window.open(directUrl, '_blank', 'noopener');
+      showToast('Membuka unduhan langsung foto asli dari Google Drive.');
+    } else {
+      console.warn('Gagal mengunduh foto asli:', err);
+      alert('Terjadi kendala saat mengunduh foto asli.');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    if (btnTxt) btnTxt.textContent = 'Download Foto Asli';
+  }
+}
+
+function handleAdminUploadOriginalPhoto(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const check = validatePhotoFileObject(file);
+  if (!check.valid) {
+    alert(check.message);
+    event.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    const dataUrl = e.target.result;
+    reviewOriginalPhotoData = dataUrl;
+    reviewOriginalBase64Cache = dataUrl;
+    reviewOriginalPhotoChanged = true;
+
+    // Jika sebelumnya belum ada foto final (misal opsi Foto di Kantor), otomatis buat draf auto-BG awal
+    const hasFinal = Boolean(reviewFinalPhotoData && reviewFinalPhotoData !== DEFAULT_TABLE_AVATAR);
+    if (!hasFinal) {
+      try {
+        const mode = document.getElementById('review-bg-color-mode')?.value || 'auto';
+        const tolerance = parseInt(document.getElementById('review-bg-tolerance')?.value || '35', 10);
+        reviewFinalPhotoData = await removeBackgroundFromDataUrl(dataUrl, { mode, tolerance });
+      } catch (err) {
+        reviewFinalPhotoData = dataUrl;
+      }
+      reviewFinalPhotoChanged = true;
+      reviewPhotoMeta.source = 'auto';
+      const statusSel = document.getElementById('review-photo-status');
+      if (statusSel && statusSel.value === 'Foto di Kantor') {
+        statusSel.value = 'Menunggu Review';
+      }
+    }
+
+    updateAdminReviewPreview();
+    showToast('Foto asli baru berhasil dimuat. Anda dapat memproses BG otomatis atau mengunduhnya untuk edit manual.');
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleAdminReuploadFinalPhoto(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const check = validatePhotoFileObject(file);
+  if (!check.valid) {
+    alert(check.message);
+    event.target.value = '';
+    return;
+  }
+
+  // Re-upload Foto Final hasil edit manual: TIDAK dijalankan auto-remove BG agar hasil Photoshop/Canva tetap murni
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    reviewFinalPhotoData = e.target.result;
+    reviewFinalPhotoChanged = true;
+    reviewPhotoMeta.source = 'manual';
+
+    const statusSel = document.getElementById('review-photo-status');
+    if (statusSel) {
+      statusSel.value = 'Siap Cetak';
+    }
+
+    updateAdminReviewPreview();
+    showToast('Foto final hasil edit manual berhasil dimuat! Periksa pratinjau kartu lalu klik Simpan & Setujui.');
+  };
+  reader.readAsDataURL(file);
+}
+
+async function handleAdminReprocessFromOriginal() {
+  if (!currentReviewRecord || !reviewOriginalPhotoData) {
+    alert('Foto asli tidak tersedia untuk diproses ulang.');
+    return;
+  }
+
+  const btn = document.getElementById('btn-reprocess-from-original');
+  const btnTxt = document.getElementById('btn-reprocess-text');
+  if (btn) btn.disabled = true;
+  if (btnTxt) btnTxt.textContent = 'Memproses...';
+
+  try {
+    const resolved = await resolveOriginalPhotoAsBase64(currentReviewRecord, reviewOriginalPhotoData);
+    if (!resolved || !resolved.dataUrl) {
+      alert('Tidak dapat memuat piksel foto asli dari Google Drive. Pastikan skrip Google Apps Script telah di-deploy ke versi terbaru, atau gunakan fitur Download Foto Asli → Edit Manual → Re-upload Foto Final.');
+      return;
+    }
+
+    const mode = document.getElementById('review-bg-color-mode')?.value || 'auto';
+    const tolerance = parseInt(document.getElementById('review-bg-tolerance')?.value || '35', 10);
+
+    const processed = await removeBackgroundFromDataUrl(resolved.dataUrl, { mode, tolerance });
+    reviewFinalPhotoData = processed;
+    reviewFinalPhotoChanged = true;
+    reviewPhotoMeta.source = 'auto';
+
+    updateAdminReviewPreview();
+    showToast('Auto-remove background berhasil diproses ulang dari foto asli!');
+  } catch (err) {
+    console.error('Gagal memproses ulang background:', err);
+    alert('Gagal memproses ulang foto asli di browser. Silakan unduh foto asli untuk diedit manual.');
+  } finally {
+    if (btn) btn.disabled = false;
+    if (btnTxt) btnTxt.textContent = 'Proses Ulang BG';
+  }
+}
+
+async function handleSaveAdminPhotoReview(forcedStatus, openPrintAfter) {
+  if (!currentReviewRecord) return;
+  const record = currentReviewRecord;
+
+  const statusSelect = document.getElementById('review-photo-status');
+  const noteInput = document.getElementById('review-photo-note');
+  const nextStatus = forcedStatus || (statusSelect ? statusSelect.value : record.photo_status) || 'Menunggu Review';
+  const nextNote = (noteInput?.value || '').trim();
+
+  if (nextStatus === 'Siap Cetak' && (!reviewFinalPhotoData || reviewFinalPhotoData === DEFAULT_TABLE_AVATAR)) {
+    alert('Belum ada foto final! Unggah foto asli atau re-upload foto final terlebih dahulu sebelum menyetujui "Siap Cetak".');
+    return;
+  }
+
+  reviewPhotoMeta.note = nextNote;
+
+  if (reviewOriginalPhotoChanged) {
+    record.original_photo = reviewOriginalPhotoData;
+  }
+  if (reviewFinalPhotoChanged || (reviewFinalPhotoData && reviewFinalPhotoData !== record.final_photo)) {
+    record.final_photo = reviewFinalPhotoData;
+    record.foto = reviewFinalPhotoData;
+    record.photo = reviewFinalPhotoData;
+    record.photoReady = (reviewFinalPhotoData !== DEFAULT_TABLE_AVATAR) ? 'ready' : 'not_ready';
+  }
+
+  record.photo_status = nextStatus;
+  record.photo_meta = normalizePhotoMeta(reviewPhotoMeta, reviewPhotoMeta.source);
+
+  saveDataToStorage();
+  renderAdminTable();
+  renderDashboardTable();
+
+  const savedTiket = record.tiket;
+  const backendOverrides = {
+    final_photo: reviewFinalPhotoChanged ? record.final_photo : record.final_photo,
+    photo_status: record.photo_status,
+    photo_meta: record.photo_meta
+  };
+  if (reviewOriginalPhotoChanged && record.original_photo) {
+    backendOverrides.original_photo = record.original_photo;
+  }
+
+  closeAdminPhotoReviewModal();
+  showToast(`Review foto ${savedTiket} disimpan (Status Foto: ${nextStatus}).`);
+
+  // Sinkronkan ke Google Sheets & Google Drive secara asinkron
+  updatePhotoReviewOnBackend(record, backendOverrides);
+
+  if (openPrintAfter) {
+    openAdminPrintModal(savedTiket);
+  }
+}
+
+// ============================================================================
 // CETAK KARTU (PRINT LAYOUT CR80 - 1 SISI ATAU 2 SISI) (PRD 3.3.3 & 3.4.2)
+// Selalu menggunakan `final_photo` + `photo_meta` (scale, offsetX, offsetY)
 // ============================================================================
 
 function openAdminPrintModal(tiket) {
@@ -2621,13 +3441,30 @@ function renderPrintModalCards() {
     else backWrapper.classList.remove('hidden');
   }
 
-  // Isi Data Sisi Depan
+  // Peringatan jika status review foto belum "Siap Cetak"
+  const warningBox = document.getElementById('print-modal-photo-warning');
+  const warningText = document.getElementById('print-modal-photo-warning-text');
+  const pStatus = record.photo_status || (record.photoReady === 'not_ready' ? 'Foto di Kantor' : 'Menunggu Review');
+  if (warningBox) {
+    if (pStatus !== 'Siap Cetak') {
+      warningBox.classList.remove('hidden');
+      if (warningText) {
+        warningText.textContent = `Status foto saat ini masih "${pStatus}". Disarankan meninjau, merapikan, atau menyetujui foto di Review Foto terlebih dahulu sebelum mencetak.`;
+      }
+    } else {
+      warningBox.classList.add('hidden');
+    }
+  }
+
+  // Isi Data Sisi Depan (Terkunci hanya memakai final_photo + komposisi tersimpan)
   document.getElementById('print-modal-front-name').textContent = record.nama.toUpperCase();
   document.getElementById('print-modal-front-nip').textContent = `NIP. ${record.nip}`;
 
   const frontPhoto = document.getElementById('print-modal-front-photo');
   if (frontPhoto) {
+    const hasCustomFinal = record.photoReady !== 'not_ready' && record.final_photo && record.final_photo !== DEFAULT_TABLE_AVATAR;
     frontPhoto.src = getCardPhotoSrc(record);
+    frontPhoto.style.transform = hasCustomFinal ? buildPhotoTransformStyle(record.photo_meta) : 'none';
     frontPhoto.style.objectFit = 'contain';
     frontPhoto.style.objectPosition = 'bottom left';
   }
@@ -2669,6 +3506,9 @@ function triggerCardPrint() {
   if (!printContainer) return;
 
   const photoSrc = getCardPhotoSrc(record);
+  const hasCustomFinal = record.photoReady !== 'not_ready' && record.final_photo && record.final_photo !== DEFAULT_TABLE_AVATAR;
+  const photoTransform = hasCustomFinal ? buildPhotoTransformStyle(record.photo_meta) : 'none';
+
   const frontBgStyle = appConfig.bg_depan_url ? `style="background-image: url('${appConfig.bg_depan_url}');"` : '';
   const backBgStyle = appConfig.bg_belakang_url ? `style="background-image: url('${appConfig.bg_belakang_url}');"` : '';
 
@@ -2679,7 +3519,7 @@ function triggerCardPrint() {
   const frontHtml = `
     <div class="kemenag-card kemenag-card-front ${tplClass}" ${frontBgStyle}>
       <div class="kemenag-photo-layer">
-        <img src="${photoSrc}" alt="${escapeHtml(record.nama)}" class="kemenag-photo-img">
+        <img src="${photoSrc}" alt="${escapeHtml(record.nama)}" class="kemenag-photo-img" style="transform: ${photoTransform};">
       </div>
       <div class="kemenag-wave-overlay"></div>
       <div class="kemenag-front-text">

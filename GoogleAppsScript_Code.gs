@@ -22,10 +22,12 @@
  */
 
 // Opsional: Isi dengan ID Folder Google Drive jika ingin menyimpan foto ke folder tertentu.
-// Jika dikosongkan (""), sistem tetap dapat menyimpan Base64 Data URL secara langsung
-// atau membuat folder otomatis jika ukuran Base64 melebihi batas sel Google Sheets.
+// Jika dikosongkan (""), skrip otomatis membuat folder induk DRIVE_FOLDER_NAME beserta
+// 2 subfolder terpisah: `original_photos/` dan `final_photos/`.
 const FOLDER_ID = "";
 const DRIVE_FOLDER_NAME = "Foto_CetakID_Kemenag_Kalsel";
+const SUBFOLDER_ORIGINAL = "original_photos";
+const SUBFOLDER_FINAL = "final_photos";
 
 // Nama ke-3 Tab (Sheet) sesuai spesifikasi PRD
 const TAB_ANTREAN = "Sheet1";
@@ -84,12 +86,14 @@ function doGet(e) {
  * 5.2 ENDPOINT doPost(e) Berdasarkan Parameter `action`
  * Mendukung header "Content-Type": "text/plain;charset=utf-8" (Anti-CORS GAS)
  * Actions:
- *   1. "create"       - Pengajuan baru dari pegawai / admin
- *   2. "update"       - Edit biodata pegawai, foto, atau status cetak
- *   3. "delete"       - Hapus baris pengajuan berdasarkan nomor tiket
- *   4. "login"        - Autentikasi akun petugas pada tab Admin
- *   5. "save_config"  - Simpan konfigurasi pimpinan & template ke tab Pengaturan
- *   6. "manage_admin" - Tambah admin, ganti password, aktif/nonaktifkan, hapus admin
+ *   1. "create"              - Pengajuan baru dari pegawai / admin (simpan original_photo & final_photo)
+ *   2. "update"              - Edit biodata pegawai, foto, atau status cetak
+ *   3. "update_photo_review" - Review foto Admin (simpan final_photo, photo_status, photo_meta)
+ *   4. "get_photo_base64"    - Ambil Base64 foto dari Google Drive untuk Download / Proses Ulang Canvas (Anti-CORS)
+ *   5. "delete"              - Hapus baris pengajuan berdasarkan nomor tiket
+ *   6. "login"               - Autentikasi akun petugas pada tab Admin
+ *   7. "save_config"         - Simpan konfigurasi pimpinan & template ke tab Pengaturan
+ *   8. "manage_admin"        - Tambah admin, ganti password, aktif/nonaktifkan, hapus admin
  * ============================================================================
  */
 function doPost(e) {
@@ -121,7 +125,8 @@ function doPost(e) {
       const no_hp = sanitizeText(payload.no_hp || payload.whatsapp || payload.noHp).replace(/^'/, "");
       const unitKerja = sanitizeText(payload.unitKerja || payload.bidang);
       const jabatan = sanitizeText(payload.jabatan);
-      const rawFoto = payload.foto || payload.photo || "assets/default-avatar.png";
+      const rawFinalFoto = payload.final_photo || payload.foto || payload.photo || "assets/default-avatar.png";
+      const rawOriginalFoto = payload.original_photo || "";
       const status = sanitizeText(payload.status) || "Menunggu Verifikasi";
 
       // Validasi kelengkapan kolom wajib
@@ -140,12 +145,27 @@ function doPost(e) {
         });
       }
 
-      // Proses foto (unggah ke Google Drive jika FOLDER_ID diatur atau jika ukuran > 45KB)
-      const finalFoto = processPhotoStorage(rawFoto, nama, nip);
+      // Simpan foto asli (jika ada) ke subfolder `original_photos/`
+      const storedOriginalPhoto = rawOriginalFoto
+        ? processPhotoStorage(rawOriginalFoto, tiket, nip, "original", false)
+        : "";
 
-      // Simpan ke Sheet1 tanpa menggeser struktur Kolom A - H yang sudah ada,
-      // serta mencatat kolom kontak (no_hp) pada Kolom I:
-      // A: tiket | B: tanggal | C: nama | D: nip | E: unitKerja | F: jabatan | G: foto | H: status | I: no_hp
+      // Simpan draf/foto final ke subfolder `final_photos/`
+      const storedFinalPhoto = processPhotoStorage(rawFinalFoto, tiket, nip, "final", false);
+
+      const isOfficePhoto = (
+        !storedFinalPhoto ||
+        storedFinalPhoto === "assets/default-avatar.png"
+      );
+
+      const photoStatus = sanitizeText(payload.photo_status) || (
+        isOfficePhoto ? "Foto di Kantor" : "Menunggu Review"
+      );
+      const photoMetaJson = normalizePhotoMetaJson(payload.photo_meta, isOfficePhoto ? "office" : "auto");
+
+      // Simpan ke Sheet1 tanpa menggeser struktur Kolom A - I yang sudah ada:
+      // A: tiket | B: tanggal | C: nama | D: nip | E: unitKerja | F: jabatan | G: foto (mirror final_photo)
+      // H: status | I: no_hp | J: original_photo | K: final_photo | L: photo_status | M: photo_meta
       sheet.appendRow([
         tiket,
         tanggal,
@@ -153,9 +173,13 @@ function doPost(e) {
         "'" + nip,
         unitKerja,
         jabatan,
-        finalFoto,
+        storedFinalPhoto,
         status,
-        no_hp ? "'" + no_hp : ""
+        no_hp ? "'" + no_hp : "",
+        storedOriginalPhoto,
+        storedFinalPhoto,
+        photoStatus,
+        photoMetaJson
       ]);
 
       return createJsonResponse({
@@ -170,16 +194,20 @@ function doPost(e) {
           whatsapp: no_hp,
           unitKerja: unitKerja,
           jabatan: jabatan,
-          foto: finalFoto,
+          foto: storedFinalPhoto,
+          original_photo: storedOriginalPhoto,
+          final_photo: storedFinalPhoto,
+          photo_status: photoStatus,
+          photo_meta: parsePhotoMetaSafe(photoMetaJson),
           status: status
         }
       });
     }
 
     // ------------------------------------------------------------------------
-    // 2. ACTION: "update" / "update_status" (Memperbarui biodata / status)
+    // 2. ACTION: "update" / "update_status" / "update_photo_review"
     // ------------------------------------------------------------------------
-    if (action === "update" || action === "update_status") {
+    if (action === "update" || action === "update_status" || action === "update_photo_review") {
       const sheet = getOrCreateAntreanSheet(ss);
       const targetTiket = sanitizeText(payload.tiket || payload.id);
 
@@ -209,8 +237,8 @@ function doPost(e) {
         });
       }
 
-      // Jika hanya mengubah status cetak
-      if (action === "update_status" || (payload.status && !payload.nama && !payload.name && !payload.nip)) {
+      // 2a. Jika hanya mengubah status cetak utama
+      if (action === "update_status" || (action === "update" && payload.status && !payload.nama && !payload.name && !payload.nip && !payload.final_photo && !payload.original_photo && !payload.photo_status)) {
         const newStatus = sanitizeText(payload.status) || String(existingRow[7] || "Menunggu Verifikasi");
         sheet.getRange(foundRowIndex, 8).setValue(newStatus);
         return createJsonResponse({
@@ -221,10 +249,64 @@ function doPost(e) {
         });
       }
 
-      // Pembaruan biodata lengkap dari Modal Edit Admin
+      const existingOriginal = String(existingRow[9] || "").trim();
+      const existingFinal = String(existingRow[10] || existingRow[6] || "assets/default-avatar.png").trim();
+      const existingPhotoStatus = String(existingRow[11] || (existingFinal === "assets/default-avatar.png" ? "Foto di Kantor" : "Menunggu Review")).trim();
+      const existingPhotoMeta = String(existingRow[12] || "").trim();
+
+      const nipVal = sanitizeText(payload.nip || String(existingRow[3] || "")).replace(/^'/, "");
+
+      // 2b. Jika aksi khusus Review & Penyesuaian Foto Admin (`update_photo_review`)
+      if (action === "update_photo_review") {
+        let nextOriginal = existingOriginal;
+        if (payload.original_photo !== undefined && String(payload.original_photo).trim() !== "") {
+          const incomingOrig = String(payload.original_photo).trim();
+          if (incomingOrig !== existingOriginal) {
+            nextOriginal = processPhotoStorage(incomingOrig, targetTiket, nipVal, "original", true);
+          }
+        }
+
+        let nextFinal = existingFinal;
+        const incomingFinal = payload.final_photo || payload.foto || payload.photo;
+        if (incomingFinal !== undefined && String(incomingFinal).trim() !== "") {
+          const trimmedFinal = String(incomingFinal).trim();
+          if (trimmedFinal !== existingFinal) {
+            nextFinal = processPhotoStorage(trimmedFinal, targetTiket, nipVal, "final", true);
+          }
+        }
+
+        const nextPhotoStatus = sanitizeText(payload.photo_status) || existingPhotoStatus;
+        const nextPhotoMetaJson = payload.photo_meta !== undefined
+          ? normalizePhotoMetaJson(payload.photo_meta, "manual")
+          : (existingPhotoMeta || normalizePhotoMetaJson(null, "auto"));
+
+        // Sinkronkan Kolom G (foto) dan update Kolom J - M (10..13) tanpa mengubah kolom biodata lain
+        sheet.getRange(foundRowIndex, 7).setValue(nextFinal);
+        sheet.getRange(foundRowIndex, 10, 1, 4).setValues([[
+          nextOriginal,
+          nextFinal,
+          nextPhotoStatus,
+          nextPhotoMetaJson
+        ]]);
+
+        return createJsonResponse({
+          status: "success",
+          message: "Review & foto final berhasil disimpan.",
+          data: {
+            tiket: targetTiket,
+            foto: nextFinal,
+            original_photo: nextOriginal,
+            final_photo: nextFinal,
+            photo_status: nextPhotoStatus,
+            photo_meta: parsePhotoMetaSafe(nextPhotoMetaJson)
+          }
+        });
+      }
+
+      // 2c. Pembaruan biodata lengkap dari Modal Edit Admin
       const tanggal = sanitizeText(payload.tanggal || payload.date) || formatDateValue(existingRow[1]);
       const nama = sanitizeText(payload.nama || payload.name) || String(existingRow[2] || "");
-      const nip = sanitizeText(payload.nip || String(existingRow[3] || "")).replace(/^'/, "");
+      const nip = nipVal;
       const unitKerja = sanitizeText(payload.unitKerja || payload.bidang) || String(existingRow[4] || "");
       const jabatan = sanitizeText(payload.jabatan) || String(existingRow[5] || "");
       const status = sanitizeText(payload.status) || String(existingRow[7] || "Menunggu Verifikasi");
@@ -241,22 +323,39 @@ function doPost(e) {
         });
       }
 
-      let finalFoto = String(existingRow[6] || "assets/default-avatar.png");
-      const incomingFoto = payload.foto || payload.photo;
-      if (incomingFoto && incomingFoto !== finalFoto) {
-        finalFoto = processPhotoStorage(incomingFoto, nama, nip);
+      let storedOriginalPhoto = existingOriginal;
+      if (payload.original_photo !== undefined && String(payload.original_photo).trim() !== "") {
+        const incomingOrig = String(payload.original_photo).trim();
+        if (incomingOrig !== existingOriginal) {
+          storedOriginalPhoto = processPhotoStorage(incomingOrig, targetTiket, nip, "original", true);
+        }
       }
 
-      // Update kolom B sampai I (Kolom 2 s.d. 9) tanpa menggeser Kolom A - H
-      sheet.getRange(foundRowIndex, 2, 1, 8).setValues([[
+      let storedFinalPhoto = existingFinal;
+      const incomingFinal = payload.final_photo || payload.foto || payload.photo;
+      if (incomingFinal && String(incomingFinal).trim() !== existingFinal) {
+        storedFinalPhoto = processPhotoStorage(incomingFinal, targetTiket, nip, "final", true);
+      }
+
+      const photoStatus = sanitizeText(payload.photo_status) || existingPhotoStatus;
+      const photoMetaJson = payload.photo_meta !== undefined
+        ? normalizePhotoMetaJson(payload.photo_meta, "auto")
+        : (existingPhotoMeta || normalizePhotoMetaJson(null, "auto"));
+
+      // Update kolom B sampai M (Kolom 2 s.d. 13) tanpa menggeser Kolom A - I
+      sheet.getRange(foundRowIndex, 2, 1, 12).setValues([[
         tanggal,
         nama,
         "'" + nip,
         unitKerja,
         jabatan,
-        finalFoto,
+        storedFinalPhoto,
         status,
-        no_hp ? "'" + no_hp : ""
+        no_hp ? "'" + no_hp : "",
+        storedOriginalPhoto,
+        storedFinalPhoto,
+        photoStatus,
+        photoMetaJson
       ]]);
 
       return createJsonResponse({
@@ -271,10 +370,70 @@ function doPost(e) {
           whatsapp: no_hp,
           unitKerja: unitKerja,
           jabatan: jabatan,
-          foto: finalFoto,
+          foto: storedFinalPhoto,
+          original_photo: storedOriginalPhoto,
+          final_photo: storedFinalPhoto,
+          photo_status: photoStatus,
+          photo_meta: parsePhotoMetaSafe(photoMetaJson),
           status: status
         }
       });
+    }
+
+    // ------------------------------------------------------------------------
+    // 2.5 ACTION: "get_photo_base64" (Ambil Base64 foto dari Google Drive - Anti-CORS)
+    // Digunakan untuk Download Foto Asli & Proses Ulang Auto-Remove BG di Canvas
+    // ------------------------------------------------------------------------
+    if (action === "get_photo_base64") {
+      let fileId = sanitizeText(payload.file_id || extractDriveFileIdFromUrl(payload.url || ""));
+      const targetTiket = sanitizeText(payload.tiket || payload.id);
+      const variant = sanitizeText(payload.variant || "original").toLowerCase();
+
+      if (!fileId && targetTiket) {
+        const sheet = getOrCreateAntreanSheet(ss);
+        const rows = sheet.getDataRange().getValues();
+        for (let i = 1; i < rows.length; i++) {
+          if (String(rows[i][0]).trim() === targetTiket) {
+            const targetUrl = variant === "final"
+              ? String(rows[i][10] || rows[i][6] || "").trim()
+              : String(rows[i][9] || "").trim();
+            if (targetUrl.startsWith("data:image")) {
+              return createJsonResponse({
+                status: "success",
+                dataUrl: targetUrl,
+                fileName: targetTiket + "_" + variant + ".png"
+              });
+            }
+            fileId = extractDriveFileIdFromUrl(targetUrl);
+            break;
+          }
+        }
+      }
+
+      if (!fileId) {
+        return createJsonResponse({
+          status: "error",
+          message: "ID berkas foto di Google Drive tidak ditemukan."
+        });
+      }
+
+      try {
+        const file = DriveApp.getFileById(fileId);
+        const blob = file.getBlob();
+        const mimeType = blob.getContentType() || "image/jpeg";
+        const base64 = Utilities.base64Encode(blob.getBytes());
+        return createJsonResponse({
+          status: "success",
+          dataUrl: "data:" + mimeType + ";base64," + base64,
+          fileName: file.getName(),
+          mimeType: mimeType
+        });
+      } catch (driveErr) {
+        return createJsonResponse({
+          status: "error",
+          message: "Gagal membaca berkas foto dari Google Drive: " + driveErr.toString()
+        });
+      }
     }
 
     // ------------------------------------------------------------------------
@@ -616,20 +775,25 @@ function getOrCreateAntreanSheet(ss) {
     sheet = ss.insertSheet(TAB_ANTREAN);
   }
 
+  const expectedHeaders = [
+    "tiket",
+    "tanggal",
+    "nama",
+    "nip",
+    "unitKerja",
+    "jabatan",
+    "foto",
+    "status",
+    "no_hp",
+    "original_photo",
+    "final_photo",
+    "photo_status",
+    "photo_meta"
+  ];
+
   if (sheet.getLastRow() === 0) {
-    const headers = [
-      "tiket",
-      "tanggal",
-      "nama",
-      "nip",
-      "unitKerja",
-      "jabatan",
-      "foto",
-      "status",
-      "no_hp"
-    ];
-    sheet.appendRow(headers);
-    styleSheetHeader(sheet, headers.length);
+    sheet.appendRow(expectedHeaders);
+    styleSheetHeader(sheet, expectedHeaders.length);
 
     sheet.appendRow([
       "KMN-2026-7846",
@@ -640,14 +804,24 @@ function getOrCreateAntreanSheet(ss) {
       "Pranata Komputer Ahli Muda",
       "assets/sample_pegawai_setengah_badan.png",
       "Selesai",
-      "'081251123456"
+      "'081251123456",
+      "assets/sample_pegawai_setengah_badan.png",
+      "assets/sample_pegawai_setengah_badan.png",
+      "Siap Cetak",
+      JSON.stringify({ scale: 100, offsetX: 0, offsetY: 0, source: "auto", note: "" })
     ]);
   } else {
-    // Pastikan Kolom I (no_hp) memiliki header jika sheet dibuat pada versi sebelumnya tanpa menggeser Kolom A - H
-    const col9Header = String(sheet.getRange(1, 9).getValue() || "").trim();
-    if (!col9Header) {
-      sheet.getRange(1, 9).setValue("no_hp");
-      styleSheetHeader(sheet, 9);
+    // Lengkapi header kolom tambahan (I - M) tanpa menggeser Kolom A - I yang sudah ada
+    let updatedHeader = false;
+    for (let colIdx = 9; colIdx <= expectedHeaders.length; colIdx++) {
+      const existingVal = String(sheet.getRange(1, colIdx).getValue() || "").trim();
+      if (!existingVal) {
+        sheet.getRange(1, colIdx).setValue(expectedHeaders[colIdx - 1]);
+        updatedHeader = true;
+      }
+    }
+    if (updatedHeader) {
+      styleSheetHeader(sheet, expectedHeaders.length);
     }
   }
 
@@ -735,9 +909,14 @@ function readAntreanData(sheet) {
     const nip = String(row[3] || "").replace(/^'/, "").trim();
     const unitKerja = String(row[4] || "").trim();
     const jabatan = String(row[5] || "").trim();
-    const foto = String(row[6] || "assets/default-avatar.png").trim();
+    const legacyFoto = String(row[6] || "assets/default-avatar.png").trim();
     const status = String(row[7] || "Menunggu Verifikasi").trim();
     const no_hp = String(row[8] || "").replace(/^'/, "").trim();
+    const originalPhoto = String(row[9] || "").trim();
+    const finalPhoto = String(row[10] || legacyFoto || "assets/default-avatar.png").trim();
+    const isOffice = (!finalPhoto || finalPhoto === "assets/default-avatar.png");
+    const photoStatus = String(row[11] || (isOffice ? "Foto di Kantor" : "Menunggu Review")).trim();
+    const photoMeta = parsePhotoMetaSafe(row[12]);
 
     records.push({
       tiket: tiket,
@@ -748,14 +927,18 @@ function readAntreanData(sheet) {
       whatsapp: no_hp,
       unitKerja: unitKerja,
       jabatan: jabatan,
-      foto: foto,
+      foto: finalPhoto,
+      original_photo: originalPhoto,
+      final_photo: finalPhoto,
+      photo_status: photoStatus,
+      photo_meta: photoMeta,
       status: status,
       id: tiket,
       date: tanggal,
       name: nama,
       bidang: unitKerja,
-      photo: foto,
-      photoReady: (foto && foto !== "assets/default-avatar.png") ? "ready" : "not_ready",
+      photo: finalPhoto,
+      photoReady: isOffice ? "not_ready" : "ready",
       createdAt: tanggal
     });
   }
@@ -776,7 +959,7 @@ function readPengaturanData(sheet) {
     rasio_foto: "3:4",
     bg_depan_url: "",
     bg_belakang_url: "",
-    aturan_kartu: "Kartu ini adalah identitas resmi pegawai Kanwil Kementerian Agama Provinsi Kalimantan Selatan.",
+    aturan_kartu: "",
     alamat_kantor_1: "Jl. D.I. Panjaitan",
     alamat_kantor_2: "No. 19 Banjarmasin"
   };
@@ -811,50 +994,110 @@ function getSanitizedAdminList(sheetAdmin) {
   return list;
 }
 
-function processPhotoStorage(photoData, nama, nip) {
-  if (!photoData) return "assets/default-avatar.png";
+function getOrCreateRootPhotoFolder() {
+  if (FOLDER_ID) {
+    return DriveApp.getFolderById(FOLDER_ID);
+  }
+  const folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);
+  return folders.hasNext() ? folders.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);
+}
+
+function getOrCreatePhotoSubfolder(subfolderName) {
+  const root = getOrCreateRootPhotoFolder();
+  const subs = root.getFoldersByName(subfolderName);
+  return subs.hasNext() ? subs.next() : root.createFolder(subfolderName);
+}
+
+/**
+ * Seluruh foto unggahan Base64 konsisten disimpan ke Google Drive pada 2 subfolder terpisah:
+ * - `original_photos/` -> <TIKET>_<NIP>_original.<ext>
+ * - `final_photos/`    -> <TIKET>_<NIP>_final.<ext>
+ */
+function processPhotoStorage(photoData, tiket, nip, variant, isReplacement) {
+  const isOrig = (variant === "original");
+  if (!photoData) return isOrig ? "" : "assets/default-avatar.png";
   const strPhoto = String(photoData).trim();
 
   if (!strPhoto.startsWith("data:image")) {
     return strPhoto;
   }
 
-  if (FOLDER_ID || strPhoto.length > 45000) {
-    const driveUrl = saveBase64ToDrive(strPhoto, nama, nip);
-    if (driveUrl) return driveUrl;
-  }
+  const driveUrl = saveBase64ToDrive(strPhoto, tiket, nip, variant, isReplacement);
+  if (driveUrl) return driveUrl;
 
-  return strPhoto;
+  // Fallback jika Drive gagal sementara dan ukuran muat di sel Sheets
+  return strPhoto.length < 49000 ? strPhoto : (isOrig ? "" : "assets/default-avatar.png");
 }
 
-function saveBase64ToDrive(base64Data, nama, nip) {
+function saveBase64ToDrive(base64Data, tiket, nip, variant, isReplacement) {
   try {
-    let folder;
-    if (FOLDER_ID) {
-      folder = DriveApp.getFolderById(FOLDER_ID);
-    } else {
-      const folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);
-      folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);
-    }
+    const subfolderName = (variant === "original") ? SUBFOLDER_ORIGINAL : SUBFOLDER_FINAL;
+    const folder = getOrCreatePhotoSubfolder(subfolderName);
 
     const matches = base64Data.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
     if (!matches || matches.length < 3) return "";
 
     const contentType = matches[1];
     const bytes = Utilities.base64Decode(matches[2]);
-    const ext = contentType.indexOf("png") !== -1 ? ".png" : ".jpg";
-    const safeName = String(nama || "pegawai").replace(/[^a-zA-Z0-9]/g, "_");
-    const fileName = String(nip || "NIP") + "_" + safeName + ext;
+    let ext = ".jpg";
+    if (contentType.indexOf("png") !== -1) ext = ".png";
+    else if (contentType.indexOf("webp") !== -1) ext = ".webp";
+
+    const safeTiket = String(tiket || "TIKET").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const safeNip = String(nip || "NIP").replace(/[^0-9]/g, "") || "NIP";
+    const suffix = (variant === "original") ? "original" : "final";
+    const revisionTag = isReplacement ? ("_" + String(new Date().getTime()).slice(-5)) : "";
+    const fileName = safeTiket + "_" + safeNip + "_" + suffix + revisionTag + ext;
 
     const blob = Utilities.newBlob(bytes, contentType, fileName);
     const file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
-    return "https://drive.google.com/uc?export=view&id=" + file.getId();
+    // Format URL thumbnail Google Drive resolusi tinggi yang andal di tag <img> browser modern
+    return "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1200";
   } catch (err) {
-    Logger.log("Gagal unggah ke Drive: " + err.toString());
-    return base64Data.length < 49000 ? base64Data : "assets/default-avatar.png";
+    Logger.log("Gagal unggah ke Drive (" + variant + "): " + err.toString());
+    return "";
   }
+}
+
+function extractDriveFileIdFromUrl(url) {
+  if (!url) return "";
+  const str = String(url).trim();
+  const idParam = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idParam && idParam[1]) return idParam[1];
+  const pathMatch = str.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
+  return "";
+}
+
+function normalizePhotoMetaJson(rawMeta, defaultSource) {
+  const parsed = parsePhotoMetaSafe(rawMeta);
+  if (!parsed.source) {
+    parsed.source = defaultSource || "auto";
+  }
+  return JSON.stringify(parsed);
+}
+
+function parsePhotoMetaSafe(rawMeta) {
+  const defaults = { scale: 100, offsetX: 0, offsetY: 0, source: "auto", note: "" };
+  if (!rawMeta) return defaults;
+  let obj = rawMeta;
+  if (typeof rawMeta === "string") {
+    try {
+      obj = JSON.parse(rawMeta);
+    } catch (e) {
+      return defaults;
+    }
+  }
+  if (!obj || typeof obj !== "object") return defaults;
+  return {
+    scale: Number(obj.scale) || 100,
+    offsetX: Number(obj.offsetX) || 0,
+    offsetY: Number(obj.offsetY) || 0,
+    source: String(obj.source || "auto").trim(),
+    note: String(obj.note || "").trim()
+  };
 }
 
 function sanitizeText(val) {

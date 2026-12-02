@@ -277,7 +277,7 @@
               </h1>
 
               <p class="text-slate-200 text-sm sm:text-base lg:text-lg leading-relaxed max-w-2xl">
-                Ajukan pencetakan kartu identitas pegawai (ID Card) secara mandiri tanpa perlu membuat akun login. Dilengkapi fitur <strong>Live Preview Contoh ID Card</strong> secara langsung dan pelacakan antrean transparan berbasis Nomor Tiket & NIP.
+                Ajukan pencetakan kartu identitas pegawai (ID Card) secara mandiri tanpa perlu membuat akun login. Dilengkapi fitur <strong>Live Preview ID Card</strong> secara langsung dan pelacakan antrean transparan berbasis Nomor Tiket & NIP.
               </p>
 
               <!-- CTA Buttons -->
@@ -347,11 +347,11 @@
               <div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 font-black text-lg flex items-center justify-center mb-4">1</div>
               <h3 class="text-base font-bold text-slate-900 mb-2">Siapkan Berkas Pasfoto Resmi</h3>
               <p class="text-slate-600 text-xs sm:text-sm leading-relaxed mb-4">
-                Jika memilih <strong>Unggah Foto Mandiri</strong>, siapkan pasfoto berformat <code>.jpg</code>, <code>.jpeg</code>, atau <code>.png</code> dengan ukuran maksimal <strong>5 MB</strong>. Anda juga dapat memilih opsi <strong>Foto di Kantor</strong>.
+                Jika memilih <strong>Unggah Foto Mandiri</strong>, siapkan pasfoto berformat <code>.jpg</code>, <code>.jpeg</code>, atau <code>.png</code> dengan ukuran maksimal <strong>2 MB</strong>. Anda juga dapat memilih opsi <strong>Foto di Kantor</strong>.
               </p>
               <div class="text-xs text-emerald-800 font-semibold border-t border-slate-100 pt-3 flex items-center space-x-2">
                 <i class="fa-solid fa-circle-check text-emerald-600"></i>
-                <span>Rasio Proporsional 3:4 atau 1:1 (Maks 5 MB)</span>
+                <span>Rasio Proporsional 3:4 atau 1:1 (Maks 2 MB)</span>
               </div>
             </div>
 
@@ -360,7 +360,7 @@
               <div class="w-11 h-11 rounded-xl bg-teal-100 text-teal-700 font-black text-lg flex items-center justify-center mb-4">2</div>
               <h3 class="text-base font-bold text-slate-900 mb-2">Lengkapi Biodata & NIP 18 Digit</h3>
               <p class="text-slate-600 text-xs sm:text-sm leading-relaxed mb-4">
-                Isi Nama Lengkap beserta gelar, NIP tepat <strong>18 digit angka numerik</strong>, Unit Kerja/Bidang, dan Jabatan. Periksa hasilnya secara langsung pada <em>Live Preview Contoh ID Card</em>.
+                Isi Nama Lengkap beserta gelar, NIP tepat <strong>18 digit angka numerik</strong>, Unit Kerja/Bidang, dan Jabatan. Periksa hasilnya secara langsung pada <em>Live Preview ID Card</em>.
               </p>
               <div class="text-xs text-emerald-800 font-semibold border-t border-slate-100 pt-3 flex items-center space-x-2">
                 <i class="fa-solid fa-circle-check text-emerald-600"></i>
@@ -425,7 +425,7 @@
           </div>
         </div>
 
-        <!-- Two Column Layout: Form Inputs vs Live Preview Contoh ID Card -->
+        <!-- Two Column Layout: Form Inputs vs Live Preview ID Card -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
           <!-- LEFT COLUMN: FORM INPUTS -->
@@ -513,7 +513,7 @@
                 <!-- Kolom 6: Tanggal Pengajuan Otomatis (YYYY-MM-DD) -->
                 <div>
                   <label for="form-date" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    TMT (TERHITUNG MULAI TANGGAL) PNS <span class="text-rose-500">*</span>
+                    Tanggal Pengajuan Otomatis <span class="text-rose-500">*</span>
                   </label>
                   <input type="date" id="form-date" required onchange="updateLivePreview()" class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-sm font-semibold transition">
                 </div>
@@ -528,7 +528,7 @@
                       <input type="radio" id="radio-photo-ready" name="photo_ready" value="ready" checked onchange="togglePhotoUploadSection(true); updateLivePreview()" class="mt-0.5 text-emerald-700 focus:ring-emerald-600">
                       <div>
                         <span class="block text-xs sm:text-sm font-bold text-slate-800">Unggah Foto Mandiri</span>
-                        <span class="block text-[11px] text-slate-500">Format .jpg, .jpeg, .png (Maks 5 MB)</span>
+                        <span class="block text-[11px] text-slate-500">Format .jpg, .jpeg, .png (Maks 2 MB)</span>
                       </div>
                     </label>
                     <label id="label-photo-office" class="flex items-start space-x-3 p-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
@@ -552,7 +552,7 @@
                       <span>Pasfoto &amp; Pengaturan Posisi Foto</span>
                     </h3>
                     <p class="text-xs text-slate-500 mt-1">
-                      Format wajib <strong>.jpg, .jpeg, atau .png</strong> (maks. <strong>5 MB</strong>). Latar belakang foto otomatis dihapus menjadi transparan.
+                      Format wajib <strong>.jpg, .jpeg, atau .png</strong> (maks. <strong>2 MB</strong>). Latar belakang foto otomatis dihapus menjadi transparan.
                     </p>
                   </div>
                   <span id="photo-upload-status-badge" class="text-[10px] px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
@@ -573,7 +573,7 @@
                         Klik atau Tarik Berkas Pasfoto ke Sini
                       </div>
                       <p class="text-xs text-slate-500">
-                        Hanya mendukung <strong>.JPG, .JPEG, .PNG</strong> &bull; Maksimal <strong>5 MB</strong> (2.097.152 bytes)
+                        Hanya mendukung <strong>.JPG, .JPEG, .PNG</strong> &bull; Maksimal <strong>2 MB</strong> (2.097.152 bytes)
                       </p>
                     </div>
                   </div>
@@ -627,14 +627,21 @@
                     </div>
                   </div>
 
-                  <!-- Kontrol Skala Foto & Geser Vertikal (Selalu Aktif untuk Foto Sampel maupun Foto Unggahan) -->
-                  <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <!-- Kontrol Skala Foto, Geser Horizontal & Geser Vertikal (Tersimpan hingga Tahap Cetak) -->
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200">
                     <div>
                       <div class="flex justify-between text-[11px] mb-1">
                         <span class="font-semibold text-slate-600">Skala Foto:</span>
                         <span id="scale-val" class="font-mono font-bold text-slate-700">100%</span>
                       </div>
-                      <input type="range" id="photo-scale" min="75" max="135" value="100" oninput="updatePhotoScale(this.value)" class="w-full accent-emerald-600 cursor-pointer">
+                      <input type="range" id="photo-scale" min="70" max="140" value="100" oninput="updatePhotoScale(this.value)" class="w-full accent-emerald-600 cursor-pointer">
+                    </div>
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="font-semibold text-slate-600">Geser Horizontal:</span>
+                        <span id="offset-x-val" class="font-mono font-bold text-slate-700">0px</span>
+                      </div>
+                      <input type="range" id="photo-offset-x" min="-40" max="40" value="0" oninput="updatePhotoOffsetX(this.value)" class="w-full accent-emerald-600 cursor-pointer">
                     </div>
                     <div>
                       <div class="flex justify-between text-[11px] mb-1">
@@ -643,6 +650,13 @@
                       </div>
                       <input type="range" id="photo-offset" min="-40" max="40" value="0" oninput="updatePhotoOffset(this.value)" class="w-full accent-emerald-600 cursor-pointer">
                     </div>
+                  </div>
+
+                  <div class="flex items-start space-x-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[11px] text-emerald-900">
+                    <i class="fa-solid fa-shield-halved text-emerald-600 mt-0.5 flex-shrink-0"></i>
+                    <span>
+                      <strong>Foto Asli Tersimpan Terpisah:</strong> Berkas foto asli Anda yang belum diedit akan disimpan utuh di server agar petugas dapat membantu merapikan pemotongan atau komposisi secara manual sebelum kartu dicetak.
+                    </span>
                   </div>
                 </div>
               </div>
@@ -658,7 +672,7 @@
             </form>
           </div>
 
-          <!-- RIGHT COLUMN: LIVE PREVIEW CONTOH ID CARD -->
+          <!-- RIGHT COLUMN: LIVE PREVIEW ID CARD -->
           <div class="lg:col-span-5 sticky top-24">
             <div class="bg-slate-900 rounded-3xl p-6 text-white shadow-2xl border border-slate-800">
               
@@ -667,7 +681,7 @@
                 <div>
                   <div class="flex items-center space-x-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <h4 class="font-bold text-xs tracking-wide uppercase text-slate-200">Live Preview Contoh ID Card</h4>
+                    <h4 class="font-bold text-xs tracking-wide uppercase text-slate-200">Live Preview ID Card</h4>
                   </div>
                   <p id="live-preview-template-label" class="text-[10px] text-emerald-400 font-semibold mt-0.5">Template Standar Kemenag</p>
                 </div>
@@ -985,6 +999,14 @@
               <button onclick="setAdminFilter('Sedang Dicetak')" data-admin-filter="Sedang Dicetak" class="admin-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Sedang Dicetak</button>
               <button onclick="setAdminFilter('Selesai')" data-admin-filter="Selesai" class="admin-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Selesai</button>
 
+              <select id="admin-filter-photo-status" onchange="renderAdminTable()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold focus:ring-emerald-600 bg-white">
+                <option value="all">Semua Status Foto</option>
+                <option value="Menunggu Review">Menunggu Review</option>
+                <option value="Perlu Edit Manual">Perlu Edit Manual</option>
+                <option value="Siap Cetak">Siap Cetak</option>
+                <option value="Foto di Kantor">Foto di Kantor</option>
+              </select>
+
               <select id="admin-filter-unit" onchange="renderAdminTable()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold focus:ring-emerald-600">
                 <option value="all">Semua Unit Kerja</option>
               </select>
@@ -1000,7 +1022,7 @@
                     <th class="py-3.5 px-4 sm:px-5">Pegawai & NIP</th>
                     <th class="py-3.5 px-4 sm:px-5">Kontak (WA)</th>
                     <th class="py-3.5 px-4 sm:px-5">Unit Kerja & Jabatan</th>
-                    <th class="py-3.5 px-4 sm:px-5">Tanggal</th>
+                    <th class="py-3.5 px-4 sm:px-5 text-center">Status Foto</th>
                     <th class="py-3.5 px-4 sm:px-5 text-center">Ubah Status Cetak</th>
                     <th class="py-3.5 px-4 sm:px-5 text-center">Aksi Pengelolaan</th>
                   </tr>
@@ -1596,14 +1618,14 @@
 
           <div>
             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              TMT (TERHITUNG MULAI TANGGAL) PNS
+              Tanggal Pengajuan
             </label>
             <input type="date" id="admin-edit-date" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 text-sm font-semibold">
           </div>
 
           <div>
             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Ganti Pasfoto (.JPG/.PNG Maks 5 MB)
+              Ganti Pasfoto (.JPG/.PNG Maks 2 MB)
             </label>
             <div class="flex items-center space-x-3">
               <img id="admin-edit-photo-preview" src="assets/default-avatar.png" alt="Foto" class="avatar-table-thumb">
@@ -1697,7 +1719,7 @@
 
           <div class="sm:col-span-2">
             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Unggah Pasfoto (.JPG, .JPEG, .PNG Maks 5 MB)
+              Unggah Pasfoto (.JPG, .JPEG, .PNG Maks 2 MB)
             </label>
             <input type="file" id="admin-add-photo-file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="w-full text-xs file:mr-2 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 text-slate-500 border border-slate-300 rounded-xl p-1.5">
             <p class="text-[10px] text-slate-400 mt-1">Jika dikosongkan, sistem menggunakan foto sampel pegawai transparan default.</p>
@@ -1714,6 +1736,230 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: REVIEW, PENYESUAIAN & EDIT MANUAL FOTO (KHUSUS ADMIN) -->
+  <!-- ======================================================== -->
+  <div id="modal-admin-photo-review" class="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-6xl w-full p-5 sm:p-7 shadow-2xl border border-slate-200 max-h-[94vh] overflow-y-auto">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 mb-5">
+        <div class="flex items-center space-x-3">
+          <div class="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-800 flex items-center justify-center text-lg flex-shrink-0">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 class="font-extrabold text-base sm:text-lg text-slate-900">Review &amp; Penyesuaian Pasfoto</h4>
+              <span id="review-modal-tiket-badge" class="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">KMN-2026-XXXX</span>
+              <span id="review-modal-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Menunggu Review</span>
+            </div>
+            <p id="review-modal-employee-meta" class="text-xs text-slate-500 mt-0.5 font-medium">Nama Pegawai &bull; NIP</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeAdminPhotoReviewModal()" class="self-end sm:self-center p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- KOLOM KIRI: PERBANDINGAN FOTO ASLI vs FINAL, DOWNLOAD, RE-UPLOAD MANUAL & EDITOR POSISI -->
+        <div class="lg:col-span-7 space-y-5">
+
+          <!-- Kartu Perbandingan Side-by-Side: original_photo vs final_photo -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- KARTU A: FOTO ASLI (original_photo) -->
+            <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-col justify-between space-y-3">
+              <div>
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
+                    <i class="fa-solid fa-image text-slate-500"></i>
+                    <span>Foto Asli (Mentah)</span>
+                  </span>
+                  <span id="review-original-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">Tersedia</span>
+                </div>
+
+                <div class="relative w-full h-44 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center">
+                  <img id="review-original-img" src="assets/default-avatar.png" alt="Foto Asli Pegawai" class="max-h-full max-w-full object-contain">
+                  <div id="review-original-empty" class="hidden absolute inset-0 bg-slate-100/95 flex flex-col items-center justify-center text-center p-3 text-slate-500">
+                    <i class="fa-solid fa-camera text-2xl text-slate-400 mb-1.5"></i>
+                    <span class="text-xs font-bold">Belum Ada Foto Asli</span>
+                    <span class="text-[10px] mt-0.5">Opsi Foto di Kantor / Belum diunggah</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <button type="button" id="btn-download-original-photo" onclick="handleDownloadOriginalPhoto()" class="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5">
+                  <i class="fa-solid fa-download"></i>
+                  <span id="btn-download-original-text">Download Foto Asli</span>
+                </button>
+                <label class="w-full py-1.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px] transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                  <i class="fa-solid fa-camera-retro text-emerald-700"></i>
+                  <span>Unggah / Ganti Foto Asli</span>
+                  <input type="file" id="review-upload-original-input" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="hidden" onchange="handleAdminUploadOriginalPhoto(event)">
+                </label>
+              </div>
+            </div>
+
+            <!-- KARTU B: FOTO FINAL SIAP CETAK (final_photo) -->
+            <div class="bg-emerald-50/40 rounded-2xl p-4 border border-emerald-200 flex flex-col justify-between space-y-3">
+              <div>
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 flex items-center space-x-1.5">
+                    <i class="fa-solid fa-id-badge text-emerald-700"></i>
+                    <span>Foto Final (Template)</span>
+                  </span>
+                  <span id="review-final-source-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Auto-BG</span>
+                </div>
+
+                <div class="relative w-full h-44 rounded-xl bg-checkerboard border border-emerald-200 overflow-hidden flex items-center justify-center">
+                  <img id="review-final-img" src="assets/sample_pegawai_setengah_badan.png" alt="Foto Final Pegawai" class="max-h-full max-w-full object-contain">
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <label class="w-full py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                  <i class="fa-solid fa-upload"></i>
+                  <span>Re-upload Foto Final (Edit Manual)</span>
+                  <input type="file" id="review-upload-final-input" accept=".png,.jpg,.jpeg,image/png,image/jpeg" class="hidden" onchange="handleAdminReuploadFinalPhoto(event)">
+                </label>
+                <p class="text-[10px] text-slate-500 text-center leading-snug">
+                  Unggah hasil edit manual (Photoshop/Canva/remove.bg, PNG transparan maks 2 MB) tanpa diproses ulang auto-BG.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel Proses Ulang Auto-BG dari Foto Asli -->
+          <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h5 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
+                <i class="fa-solid fa-sliders text-indigo-600"></i>
+                <span>Proses Ulang Auto-BG dari Foto Asli (Opsional)</span>
+              </h5>
+              <button type="button" id="btn-reprocess-from-original" onclick="handleAdminReprocessFromOriginal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition flex items-center space-x-1.5 self-start sm:self-auto">
+                <i class="fa-solid fa-rotate"></i>
+                <span id="btn-reprocess-text">Proses Ulang BG</span>
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Warna Latar Foto Asli:</label>
+                <select id="review-bg-color-mode" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white">
+                  <option value="auto">Deteksi Otomatis (Sudut Foto)</option>
+                  <option value="white">Latar Putih / Abu-abu Polos</option>
+                  <option value="blue">Latar Biru Pasfoto</option>
+                  <option value="red">Latar Merah Pasfoto</option>
+                </select>
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="font-bold text-slate-600">Toleransi Pemotongan:</span>
+                  <span id="review-tolerance-val" class="font-mono font-bold text-indigo-700">35</span>
+                </div>
+                <input type="range" id="review-bg-tolerance" min="8" max="80" value="35" oninput="document.getElementById('review-tolerance-val').textContent = this.value" class="w-full accent-indigo-600 cursor-pointer">
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel Penyesuaian Komposisi di Kartu ID (Skala, Geser X, Geser Y) -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between">
+              <h5 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
+                <i class="fa-solid fa-crop-simple text-emerald-700"></i>
+                <span>Penyesuaian Komposisi pada Template Kartu</span>
+              </h5>
+              <button type="button" onclick="resetAdminReviewTransform()" class="text-[11px] font-bold text-emerald-700 hover:underline">
+                Reset Posisi (100% / 0px)
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="font-semibold text-slate-600">Skala:</span>
+                  <span id="review-scale-val" class="font-mono font-bold text-slate-800">100%</span>
+                </div>
+                <input type="range" id="review-photo-scale" min="70" max="140" value="100" oninput="updateAdminReviewTransform()" class="w-full accent-emerald-600 cursor-pointer">
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="font-semibold text-slate-600">Geser Horizontal (X):</span>
+                  <span id="review-offset-x-val" class="font-mono font-bold text-slate-800">0px</span>
+                </div>
+                <input type="range" id="review-photo-offset-x" min="-40" max="40" value="0" oninput="updateAdminReviewTransform()" class="w-full accent-emerald-600 cursor-pointer">
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="font-semibold text-slate-600">Geser Vertikal (Y):</span>
+                  <span id="review-offset-y-val" class="font-mono font-bold text-slate-800">0px</span>
+                </div>
+                <input type="range" id="review-photo-offset-y" min="-40" max="40" value="0" oninput="updateAdminReviewTransform()" class="w-full accent-emerald-600 cursor-pointer">
+              </div>
+            </div>
+          </div>
+
+          <!-- Status Review & Catatan Internal Petugas -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Status Review Foto</label>
+              <select id="review-photo-status" onchange="updateAdminReviewPreview()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:ring-2 focus:ring-emerald-600">
+                <option value="Menunggu Review">Menunggu Review</option>
+                <option value="Perlu Edit Manual">Perlu Edit Manual</option>
+                <option value="Siap Cetak">Siap Cetak</option>
+                <option value="Foto di Kantor">Foto di Kantor</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Catatan Review (Internal Admin)</label>
+              <input type="text" id="review-photo-note" placeholder="Contoh: Sudah dirapikan manual di Photoshop" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-emerald-600">
+            </div>
+          </div>
+        </div>
+
+        <!-- KOLOM KANAN: LIVE PREVIEW KARTU ID SISI DEPAN & TOMBOL AKSI -->
+        <div class="lg:col-span-5 bg-slate-900 rounded-3xl p-5 text-white border border-slate-800 flex flex-col items-center space-y-4">
+          <div class="w-full flex items-center justify-between pb-3 border-b border-slate-800">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center space-x-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>Pratinjau Kartu Final (CR-80)</span>
+            </span>
+            <span class="text-[10px] font-mono text-emerald-400">Hanya pakai final_photo</span>
+          </div>
+
+          <div id="review-card-front" class="kemenag-card kemenag-card-front shadow-2xl scale-95 origin-top">
+            <div id="review-card-photo-layer" class="kemenag-photo-layer">
+              <img id="review-card-front-photo" src="assets/sample_pegawai_setengah_badan.png" alt="Pratinjau Final" class="kemenag-photo-img">
+            </div>
+            <div class="kemenag-wave-overlay"></div>
+            <div class="kemenag-front-text">
+              <h3 id="review-card-front-name" class="kemenag-front-name">NAMA LENGKAP</h3>
+              <p id="review-card-front-nip" class="kemenag-front-nip">NIP. 198804122014021003</p>
+            </div>
+          </div>
+
+          <div class="w-full space-y-2 pt-2 border-t border-slate-800">
+            <button type="button" id="btn-review-approve" onclick="handleSaveAdminPhotoReview('Siap Cetak', false)" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow transition flex items-center justify-center space-x-2">
+              <i class="fa-solid fa-circle-check"></i>
+              <span>Simpan &amp; Setujui (Siap Cetak)</span>
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="handleSaveAdminPhotoReview('Perlu Edit Manual', false)" class="py-2.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 font-bold text-xs transition flex items-center justify-center space-x-1.5">
+                <i class="fa-solid fa-pen-ruler"></i>
+                <span>Tandai Edit Manual</span>
+              </button>
+              <button type="button" onclick="handleSaveAdminPhotoReview('Siap Cetak', true)" class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition flex items-center justify-center space-x-1.5">
+                <i class="fa-solid fa-print"></i>
+                <span>Setujui &amp; Cetak</span>
+              </button>
+            </div>
+            <button type="button" onclick="handleSaveAdminPhotoReview(null, false)" class="w-full py-2 px-3 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 font-semibold text-xs transition">
+              Simpan Perubahan Tanpa Ubah Status
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1743,6 +1989,21 @@
             <i class="fa-solid fa-xmark text-lg"></i>
           </button>
         </div>
+      </div>
+
+      <!-- Peringatan jika Status Foto belum "Siap Cetak" -->
+      <div id="print-modal-photo-warning" class="hidden mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start space-x-2.5 text-xs">
+          <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base mt-0.5 flex-shrink-0"></i>
+          <div>
+            <p class="font-extrabold">Foto Belum Berstatus "Siap Cetak"</p>
+            <p id="print-modal-photo-warning-text" class="text-amber-800 mt-0.5">Status foto saat ini masih Menunggu Review. Disarankan meninjau atau merapikan foto terlebih dahulu sebelum mencetak.</p>
+          </div>
+        </div>
+        <button type="button" onclick="openPhotoReviewFromPrintModal()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs whitespace-nowrap transition flex items-center space-x-1.5 self-start sm:self-center">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+          <span>Buka Review Foto</span>
+        </button>
       </div>
 
       <!-- Preview Cards Container (Front & Back side by side) -->
